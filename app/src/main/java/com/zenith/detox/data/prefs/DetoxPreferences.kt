@@ -25,11 +25,14 @@ enum class LauncherThemeMode(val label: String) {
     MATERIAL_LIGHT("Material Light")
 }
 
-enum class ZenWallpaperStyle(val label: String) {
-    SOLID("Solid"),
-    ZEN_RINGS("Zen Rings"),
-    DOT_MATRIX("Dot Matrix"),
-    CALM_HORIZON("Calm Horizon")
+enum class ZenWallpaperStyle(val label: String, val isLightBackground: Boolean = false) {
+    NIGHT_CITY("Night City"),
+    SAGE_TREE("Sage Tree"),
+    STAR_COMET("Star Comet"),
+    INK_CRANE("Ink Crane", isLightBackground = true),
+    SUNSET_OCEAN("Sunset Ocean"),
+    CUSTOM_PHOTO("My Photos"),
+    SOLID("No Wallpaper")
 }
 
 enum class HomeAppDisplayMode(val label: String) {
@@ -58,17 +61,18 @@ enum class FlipPanelId(val title: String, val subtitle: String) {
 }
 
 data class DetoxSettings(
-    val themeMode: LauncherThemeMode = LauncherThemeMode.ZEN_PITCH_AMOLED,
-    val wallpaperStyle: ZenWallpaperStyle = ZenWallpaperStyle.ZEN_RINGS,
-    val wallpaperIntensity: Float = 0.35f,
+    val themeMode: LauncherThemeMode = LauncherThemeMode.MIDNIGHT_SLATE,
+    val wallpaperStyle: ZenWallpaperStyle = ZenWallpaperStyle.NIGHT_CITY,
+    val customWallpaperUri: String = "",
+    val wallpaperIntensity: Float = 0.85f,
     val accentColorHex: Long = 0xFF6EE7B7,
     val clockStyle: ClockStyle = ClockStyle.MINIMAL,
     val use24HourClock: Boolean = false,
     val showClockOnHome: Boolean = true,
     val showDateAndBatteryOnHome: Boolean = true,
-    val showProfileToggleOnHome: Boolean = true,
+    val showProfileToggleOnHome: Boolean = false,
     val showBottomShortcutsOnHome: Boolean = true,
-    val homeAlignment: HomeAlignment = HomeAlignment.LEFT,
+    val homeAlignment: HomeAlignment = HomeAlignment.CENTER,
     val homeAppDisplayMode: HomeAppDisplayMode = HomeAppDisplayMode.TEXT_ONLY,
     val homeAppFontSizeSp: Int = 22,
     val fontChoice: FontChoice = FontChoice.SANS,
@@ -112,6 +116,7 @@ class DetoxPreferences(private val context: Context) {
     private object Keys {
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val WALLPAPER_STYLE = stringPreferencesKey("wallpaper_style")
+        val CUSTOM_WALLPAPER_URI = stringPreferencesKey("custom_wallpaper_uri")
         val WALLPAPER_INTENSITY = androidx.datastore.preferences.core.floatPreferencesKey("wallpaper_intensity")
         val ACCENT_COLOR = longPreferencesKey("accent_color")
         val CLOCK_STYLE = stringPreferencesKey("clock_style")
@@ -171,20 +176,21 @@ class DetoxPreferences(private val context: Context) {
 
         DetoxSettings(
             themeMode = p[Keys.THEME_MODE]?.let { runCatching { LauncherThemeMode.valueOf(it) }.getOrNull() }
-                ?: LauncherThemeMode.ZEN_PITCH_AMOLED,
+                ?: LauncherThemeMode.MIDNIGHT_SLATE,
             wallpaperStyle = p[Keys.WALLPAPER_STYLE]?.let { runCatching { ZenWallpaperStyle.valueOf(it) }.getOrNull() }
-                ?: ZenWallpaperStyle.ZEN_RINGS,
-            wallpaperIntensity = p[Keys.WALLPAPER_INTENSITY] ?: 0.35f,
+                ?: ZenWallpaperStyle.NIGHT_CITY,
+            customWallpaperUri = p[Keys.CUSTOM_WALLPAPER_URI] ?: "",
+            wallpaperIntensity = p[Keys.WALLPAPER_INTENSITY] ?: 0.85f,
             accentColorHex = p[Keys.ACCENT_COLOR] ?: 0xFF6EE7B7,
             clockStyle = p[Keys.CLOCK_STYLE]?.let { runCatching { ClockStyle.valueOf(it) }.getOrNull() }
                 ?: ClockStyle.MINIMAL,
             use24HourClock = p[Keys.USE_24H] ?: false,
             showClockOnHome = p[Keys.SHOW_CLOCK_HOME] ?: true,
             showDateAndBatteryOnHome = p[Keys.SHOW_DATE_BATT_HOME] ?: true,
-            showProfileToggleOnHome = p[Keys.SHOW_PROFILE_HOME] ?: true,
+            showProfileToggleOnHome = p[Keys.SHOW_PROFILE_HOME] ?: false,
             showBottomShortcutsOnHome = p[Keys.SHOW_SHORTCUTS_HOME] ?: true,
             homeAlignment = p[Keys.HOME_ALIGNMENT]?.let { runCatching { HomeAlignment.valueOf(it) }.getOrNull() }
-                ?: HomeAlignment.LEFT,
+                ?: HomeAlignment.CENTER,
             homeAppDisplayMode = p[Keys.HOME_APP_DISPLAY]?.let { runCatching { HomeAppDisplayMode.valueOf(it) }.getOrNull() }
                 ?: HomeAppDisplayMode.TEXT_ONLY,
             homeAppFontSizeSp = p[Keys.HOME_APP_FONT_SP] ?: 22,
@@ -233,9 +239,12 @@ class DetoxPreferences(private val context: Context) {
         it[Keys.DEFAULT_COOLDOWN_MIN] = cooldownMin
     }
 
-    suspend fun setWallpaperConfig(style: ZenWallpaperStyle, intensity: Float) = context.dataStore.edit {
+    suspend fun setWallpaperConfig(style: ZenWallpaperStyle, intensity: Float, customUri: String? = null) = context.dataStore.edit {
         it[Keys.WALLPAPER_STYLE] = style.name
         it[Keys.WALLPAPER_INTENSITY] = intensity
+        if (customUri != null) {
+            it[Keys.CUSTOM_WALLPAPER_URI] = customUri
+        }
     }
 
     suspend fun setHomeScreenConfig(

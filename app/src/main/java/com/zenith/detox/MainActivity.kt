@@ -50,6 +50,7 @@ class MainActivity : ComponentActivity() {
             val settings by vm.settings.collectAsState()
             val trialStatus by vm.trialStatus.collectAsState()
             var showUpgradeSheet by remember { mutableStateOf(false) }
+            var requestedLeftSection by remember { mutableStateOf<com.zenith.detox.data.prefs.FlipPanelId?>(null) }
 
             // Apply Hide Status Bar (#57)
             LaunchedEffect(settings.hideStatusBar) {
@@ -132,6 +133,8 @@ class MainActivity : ComponentActivity() {
                                         when (pageType) {
                                             FlipPageType.LEFT_TOOLS -> LeftFlipScreen(
                                                 vm = vm,
+                                                requestedSection = requestedLeftSection,
+                                                onClearRequestedSection = { requestedLeftSection = null },
                                                 onFlipHome = { scope.launch { pagerState.animateScrollToPage(homePageIndex) } },
                                                 onOpenPaywall = { showUpgradeSheet = true }
                                             )
@@ -149,7 +152,17 @@ class MainActivity : ComponentActivity() {
                                             )
                                             FlipPageType.RIGHT_ALL_APPS -> AllAppsFlipScreen(
                                                 vm = vm,
-                                                onFlipHome = { scope.launch { pagerState.animateScrollToPage(homePageIndex) } }
+                                                onFlipHome = { scope.launch { pagerState.animateScrollToPage(homePageIndex) } },
+                                                onOpenNotifications = {
+                                                    val leftIdx = activePages.indexOf(FlipPageType.LEFT_TOOLS)
+                                                    requestedLeftSection = com.zenith.detox.data.prefs.FlipPanelId.NOTIFICATION_DIGEST
+                                                    if (leftIdx >= 0) scope.launch { pagerState.animateScrollToPage(leftIdx) }
+                                                },
+                                                onOpenSettings = {
+                                                    val leftIdx = activePages.indexOf(FlipPageType.LEFT_TOOLS)
+                                                    requestedLeftSection = com.zenith.detox.data.prefs.FlipPanelId.SETUP_AND_THEMES
+                                                    if (leftIdx >= 0) scope.launch { pagerState.animateScrollToPage(leftIdx) }
+                                                }
                                             )
                                         }
                                     }

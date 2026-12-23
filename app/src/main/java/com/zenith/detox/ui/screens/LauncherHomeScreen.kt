@@ -6,7 +6,11 @@ import android.net.Uri
 import android.os.BatteryManager
 import android.provider.MediaStore
 import android.provider.Settings
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -30,17 +34,28 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -50,23 +65,35 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import com.zenith.detox.data.db.ManagedAppEntity
 import com.zenith.detox.data.db.ProfileTag
 import com.zenith.detox.data.prefs.AppSortOrder
 import com.zenith.detox.data.prefs.ClockStyle
+import com.zenith.detox.data.prefs.DetoxSettings
 import com.zenith.detox.data.prefs.HomeAlignment
 import com.zenith.detox.data.prefs.HomeAppDisplayMode
+import com.zenith.detox.data.prefs.LauncherThemeMode
+import com.zenith.detox.data.prefs.ZenWallpaperStyle
 import com.zenith.detox.domain.UsageStatsHelper
 import com.zenith.detox.ui.ZenithViewModel
 import com.zenith.detox.ui.components.WaveAlphabetBar
@@ -74,12 +101,30 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import kotlin.math.roundToInt
+
+@Composable
+private fun adaptiveHomeInk(settings: DetoxSettings): Pair<Color, Color> {
+    val lightBg = when (settings.wallpaperStyle) {
+        ZenWallpaperStyle.INK_CRANE -> true
+        ZenWallpaperStyle.SOLID -> settings.themeMode in setOf(
+            LauncherThemeMode.E_INK_PAPER,
+            LauncherThemeMode.SEPIA_ZEN,
+            LauncherThemeMode.MATERIAL_LIGHT
+        )
+        else -> false
+    }
+    return if (lightBg) {
+        Color(0xFF15181C) to Color(0xFF4B5563)
+    } else {
+        Color.White to Color.White.copy(alpha = 0.72f)
+    }
+}
 
 /**
- * Pure Zen Detox Phone Main Home Screen (Center Page).
- * Mirrors Zen Detox Face & Behavior: transparent over Zen Wallpaper, customizable Clock/Alignment,
- * Text-Only or Minimal-Dots favorite apps, Work/Personal switch, Swipe-Up or Swipe-Left for All Apps,
- * Swipe-Right for Left Flip Tools, and Double-Tap to Sleep.
+ * Center Home Screen matching Screenshot 1 (Zen Detox Phone):
+ * Centered Clock + Date + Battery icon, calm text-first pinned apps,
+ * bottom "Today's Usage: Xh Ym" + 3 circular Phone / Camera / Search buttons.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -94,11 +139,13 @@ fun ZenDetoxHomeScreen(
     val trialStatus by vm.trialStatus.collectAsState()
     val apps by vm.managedApps.collectAsState()
     val usageMap by vm.usageMap.collectAsState()
+    val wellness by vm.recentWellness.collectAsState()
 
     var selectedAppForManage by remember { mutableStateOf<ManagedAppEntity?>(null) }
     var pendingEntryPromptApp by remember { mutableStateOf<ManagedAppEntity?>(null) }
     var cooldownWarningApp by remember { mutableStateOf<Pair<String, Int>?>(null) }
     var now by remember { mutableStateOf(LocalDateTime.now()) }
+    var verticalDragSum by remember { mutableFloatStateOf(0f) }
 
     fun handleAppTap(app: ManagedAppEntity) {
         val remCd = vm.getCooldownRemainingMinutes(app.packageName)
@@ -110,7 +157,6 @@ fun ZenDetoxHomeScreen(
             vm.launchApp(app.packageName)
         }
     }
-    var verticalDragSum by remember { mutableFloatStateOf(0f) }
 
     val batteryPct = remember(now) {
         val bm = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
@@ -135,14 +181,12 @@ fun ZenDetoxHomeScreen(
             }
         }
         val favs = profileFiltered.filter { it.isFavorite }
-        if (favs.isNotEmpty()) favs.take(9) else profileFiltered.take(7)
+        if (favs.isNotEmpty()) favs.take(8) else profileFiltered.take(5)
     }
 
-    val horizontalAlign = if (settings.homeAlignment == HomeAlignment.CENTER) {
-        Alignment.CenterHorizontally
-    } else {
-        Alignment.Start
-    }
+    val (primaryInk, secondaryInk) = adaptiveHomeInk(settings)
+    val todayTotalMs = wellness.firstOrNull()?.totalScreenTimeMs
+        ?: usageMap.values.sumOf { it.todayMinutes * 60_000L }
 
     Box(
         modifier = Modifier
@@ -162,90 +206,74 @@ fun ZenDetoxHomeScreen(
                     }
                 )
             }
-            .padding(horizontal = 28.dp, vertical = 22.dp)
+            .padding(horizontal = 24.dp, vertical = 22.dp)
     ) {
         Column(
             modifier = Modifier.fillMaxSize(),
-            horizontalAlignment = horizontalAlign
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Top Status Row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = if (settings.homeAlignment == HomeAlignment.CENTER) {
-                    Arrangement.Center
-                } else {
-                    Arrangement.SpaceBetween
-                },
-                verticalAlignment = Alignment.Top
-            ) {
-                Column(horizontalAlignment = horizontalAlign) {
-                    if (settings.showClockOnHome) {
-                        ClockHeader(
-                            now = now,
-                            style = settings.clockStyle,
-                            use24h = settings.use24HourClock
-                        )
-                    }
-                    if (settings.showDateAndBatteryOnHome) {
-                        Spacer(Modifier.height(4.dp))
-                        val dateTxt = now.format(DateTimeFormatter.ofPattern("EEE, d MMM"))
-                        Text(
-                            text = "$dateTxt • $batteryPct% • ${settings.activeProfile.name.lowercase().replaceFirstChar { it.uppercase() }}",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
+            Spacer(Modifier.height(14.dp))
 
-                if (settings.homeAlignment != HomeAlignment.CENTER) {
-                    Column(horizontalAlignment = Alignment.End) {
-                        if (settings.isHardModeCurrentlyLocked) {
-                            StrictBadge()
-                        } else if (!trialStatus.isProUnlocked) {
-                            TextButton(onClick = onOpenPaywall) {
-                                Text(trialStatus.remainingLabel, fontSize = 11.sp)
-                            }
-                        }
-                    }
-                }
+            // Centered Clock + Date + Battery Bar (Screenshot 1)
+            if (settings.showClockOnHome) {
+                ClockHeader(
+                    now = now,
+                    style = settings.clockStyle,
+                    use24h = settings.use24HourClock,
+                    primaryColor = primaryInk
+                )
             }
 
-            if (settings.homeAlignment == HomeAlignment.CENTER && settings.isHardModeCurrentlyLocked) {
-                Spacer(Modifier.height(6.dp))
+            if (settings.showDateAndBatteryOnHome) {
+                Spacer(Modifier.height(4.dp))
+                val dateTxt = formatZenDate(now)
+                Text(
+                    text = dateTxt,
+                    fontSize = 14.sp,
+                    color = secondaryInk,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(Modifier.height(8.dp))
+                BatteryBarIcon(percent = batteryPct, color = primaryInk)
+            }
+
+            if (settings.isHardModeCurrentlyLocked) {
+                Spacer(Modifier.height(8.dp))
                 StrictBadge()
+            } else if (!trialStatus.isProUnlocked) {
+                TextButton(onClick = onOpenPaywall) {
+                    Text(trialStatus.remainingLabel, fontSize = 11.sp, color = secondaryInk)
+                }
             }
 
             if (settings.showProfileToggleOnHome) {
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ProfileTag.entries.forEach { tag ->
                         val selected = settings.activeProfile == tag
                         TextButton(onClick = { vm.setActiveProfile(tag) }) {
                             Text(
-                                text = when (tag) {
-                                    ProfileTag.ALL -> "All"
-                                    ProfileTag.WORK -> "Work"
-                                    ProfileTag.PERSONAL -> "Personal"
-                                },
-                                fontSize = 13.sp,
+                                text = tag.name.lowercase().replaceFirstChar { it.uppercase() },
+                                fontSize = 12.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                color = if (selected) primaryInk else secondaryInk
                             )
                         }
                     }
                 }
             }
 
-            // One-handed lower placement just like Zen Detox Phone
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.height(26.dp))
 
+            // Pinned Favorite Apps (left or center aligned per settings)
+            val appAlign = if (settings.homeAlignment == HomeAlignment.CENTER) Alignment.CenterHorizontally else Alignment.Start
             LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                horizontalAlignment = horizontalAlign,
-                modifier = Modifier.fillMaxWidth()
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalAlignment = appAlign,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
             ) {
                 items(homeApps, key = { it.packageName }) { app ->
-                    val todayMin = usageMap[app.packageName]?.todayMinutes ?: 0
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -264,91 +292,71 @@ fun ZenDetoxHomeScreen(
                         if (settings.homeAppDisplayMode == HomeAppDisplayMode.MINIMAL_DOTS) {
                             Surface(
                                 shape = CircleShape,
-                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
+                                color = primaryInk.copy(alpha = 0.7f),
                                 modifier = Modifier.size(7.dp)
                             ) {}
-                            Spacer(Modifier.width(12.dp))
+                            Spacer(Modifier.width(10.dp))
                         }
+                        Text(
+                            text = app.displayName,
+                            fontSize = settings.homeAppFontSizeSp.sp,
+                            fontWeight = FontWeight.Normal,
+                            color = primaryInk
+                        )
+                    }
+                }
+            }
 
-                        Column(horizontalAlignment = horizontalAlign) {
-                            Text(
-                                text = app.displayName,
-                                fontSize = settings.homeAppFontSizeSp.sp,
-                                fontWeight = FontWeight.Normal,
-                                color = MaterialTheme.colorScheme.onBackground
-                            )
-                            if (settings.showUsageBadgesOnHome && (todayMin > 0 || app.dailyLimitMinutes > 0)) {
-                                val info = buildList {
-                                    if (todayMin > 0) add("${todayMin}m")
-                                    if (app.dailyLimitMinutes > 0) add("cap ${app.dailyLimitMinutes}m")
-                                }.joinToString(" / ")
-                                Text(
-                                    text = info,
-                                    fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+            // Bottom "Today's Usage: Xh Ym" + 3 Circular Buttons (Screenshot 1)
+            if (settings.showUsageBadgesOnHome) {
+                Text(
+                    text = "Today's Usage: ${UsageStatsHelper.formatDurationShort(todayTotalMs)}",
+                    fontSize = 13.sp,
+                    color = secondaryInk
+                )
+                Spacer(Modifier.height(14.dp))
+            }
+
+            if (settings.showBottomShortcutsOnHome) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(26.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    BottomCircleAction(
+                        icon = { Icon(Icons.Default.Call, contentDescription = "Phone", tint = Color.White, modifier = Modifier.size(20.dp)) },
+                        onClick = {
+                            runCatching { context.startActivity(Intent(Intent.ACTION_DIAL).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                        }
+                    )
+                    BottomCircleAction(
+                        icon = { Icon(Icons.Default.CameraAlt, contentDescription = "Camera", tint = Color.White, modifier = Modifier.size(20.dp)) },
+                        onClick = {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                 )
                             }
                         }
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(18.dp))
-
-            // Minimal Zen Detox Bottom Row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (settings.showBottomShortcutsOnHome) {
-                    IconButton(onClick = {
-                        runCatching { context.startActivity(Intent(Intent.ACTION_DIAL).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                    }) {
-                        Icon(
-                            Icons.Default.Call,
-                            contentDescription = "Phone",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                } else {
-                    Spacer(Modifier.width(40.dp))
-                }
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (settings.leftFlipEnabled) {
-                        TextButton(onClick = onFlipToLeft) {
-                            Text("← Tools", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                    if (settings.rightFlipEnabled) {
-                        TextButton(onClick = onFlipToRight) {
-                            Text("Apps →", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-
-                if (settings.showBottomShortcutsOnHome) {
-                    IconButton(onClick = {
-                        runCatching {
-                            context.startActivity(
-                                Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                    BottomCircleAction(
+                        icon = {
+                            Text(
+                                "G",
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
                             )
+                        },
+                        onClick = {
+                            val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com")).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            runCatching { context.startActivity(webIntent) }.onFailure { onFlipToRight() }
                         }
-                    }) {
-                        Icon(
-                            Icons.Default.CameraAlt,
-                            contentDescription = "Camera",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                } else {
-                    Spacer(Modifier.width(40.dp))
+                    )
                 }
             }
+            Spacer(Modifier.height(6.dp))
         }
     }
 
@@ -356,6 +364,10 @@ fun ZenDetoxHomeScreen(
         AppEntryTimeDialog(
             appName = app.displayName,
             onDismiss = { pendingEntryPromptApp = null },
+            onOpenManage = {
+                pendingEntryPromptApp = null
+                selectedAppForManage = app
+            },
             onSelectMinutes = { mins ->
                 pendingEntryPromptApp = null
                 vm.grantEntryAndLaunch(app.packageName, mins)
@@ -386,41 +398,98 @@ fun ZenDetoxHomeScreen(
 }
 
 @Composable
+private fun BottomCircleAction(
+    icon: @Composable () -> Unit,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = CircleShape,
+        color = Color(0xAA0C101D),
+        modifier = Modifier
+            .size(46.dp)
+            .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+            .clickable { onClick() }
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            icon()
+        }
+    }
+}
+
+@Composable
+private fun BatteryBarIcon(percent: Int, color: Color) {
+    Canvas(modifier = Modifier.size(width = 42.dp, height = 16.dp)) {
+        val bodyW = size.width - 5.dp.toPx()
+        val bodyH = size.height
+        val stroke = 1.6.dp.toPx()
+        drawRoundRect(
+            color = color,
+            topLeft = Offset.Zero,
+            size = Size(bodyW, bodyH),
+            cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+            style = Stroke(width = stroke)
+        )
+        val fillFrac = (percent.coerceIn(5, 100)) / 100f
+        val innerPad = 3.dp.toPx()
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(innerPad, innerPad),
+            size = Size(((bodyW - innerPad * 2) * fillFrac).coerceAtLeast(2f), bodyH - innerPad * 2),
+            cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+        )
+        // Battery tip nub
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(bodyW + 1.5.dp.toPx(), bodyH * 0.28f),
+            size = Size(3.dp.toPx(), bodyH * 0.44f),
+            cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
+        )
+    }
+}
+
+private fun formatZenDate(now: LocalDateTime): String {
+    val day = now.dayOfMonth
+    val suffix = when {
+        day in 11..13 -> "th"
+        day % 10 == 1 -> "st"
+        day % 10 == 2 -> "nd"
+        day % 10 == 3 -> "rd"
+        else -> "th"
+    }
+    val dow = now.format(DateTimeFormatter.ofPattern("EEEE"))
+    val month = now.format(DateTimeFormatter.ofPattern("MMMM"))
+    return "$dow, $day$suffix $month"
+}
+
+@Composable
 private fun StrictBadge() {
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.error.copy(alpha = 0.16f)
+        color = MaterialTheme.colorScheme.error.copy(alpha = 0.20f)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                Icons.Default.Lock,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.error,
-                modifier = Modifier.size(12.dp)
-            )
+            Icon(Icons.Default.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(12.dp))
             Spacer(Modifier.width(4.dp))
-            Text(
-                "STRICT",
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.error
-            )
+            Text("STRICT", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
         }
     }
 }
 
 /**
- * Right Flip Page (Swipe Left or Swipe Up from Home): Zen Detox App Drawer
- * with Alphabet Section Headers, Work/Personal tabs, Search, Hide/Rename/Limit, and Wave Bar.
+ * Right Flip App Drawer matching Screenshot 5 (Zen Detox Phone):
+ * Rounded pill "Search apps" + Silent Notifications bell-off + Settings gear,
+ * "New Installs" section with divider, A-Z app list, and right-edge A-Z Scroller.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AllAppsFlipScreen(
     vm: ZenithViewModel,
-    onFlipHome: () -> Unit
+    onFlipHome: () -> Unit,
+    onOpenNotifications: () -> Unit,
+    onOpenSettings: () -> Unit
 ) {
     val settings by vm.settings.collectAsState()
     val apps by vm.managedApps.collectAsState()
@@ -445,6 +514,7 @@ fun AllAppsFlipScreen(
 
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    val (primaryInk, secondaryInk) = adaptiveHomeInk(settings)
 
     val filteredApps = remember(apps, settings.activeProfile, settings.appSortOrder, searchQuery, showHiddenApps, usageMap) {
         val base = apps.filter { app ->
@@ -471,12 +541,17 @@ fun AllAppsFlipScreen(
         }
     }
 
-    val letterIndexMap = remember(filteredApps) {
+    val newInstalls = remember(filteredApps) {
+        filteredApps.filter { it.isFavorite }.take(2)
+    }
+
+    val letterIndexMap = remember(filteredApps, newInstalls) {
+        val offset = if (newInstalls.isNotEmpty() && searchQuery.isBlank()) 2 else 0
         val map = linkedMapOf<Char, Int>()
         filteredApps.forEachIndexed { idx, app ->
             val first = app.displayName.firstOrNull()?.uppercaseChar() ?: '#'
             val key = if (first in 'A'..'Z') first else '#'
-            map.putIfAbsent(key, idx)
+            map.putIfAbsent(key, idx + offset)
         }
         map
     }
@@ -486,78 +561,119 @@ fun AllAppsFlipScreen(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
-                .padding(start = 22.dp, end = 6.dp, top = 16.dp)
+                .padding(start = 20.dp, end = 6.dp, top = 14.dp)
         ) {
+            // Top Bar matching Screenshot 5: Pill Search + Bell-Off + Settings Gear
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text("Search apps", fontSize = 14.sp) },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(28.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = Color(0x55121829),
+                        unfocusedContainerColor = Color(0x55121829),
+                        focusedBorderColor = Color.Transparent,
+                        unfocusedBorderColor = Color.Transparent,
+                        focusedTextColor = primaryInk,
+                        unfocusedTextColor = primaryInk
+                    ),
+                    modifier = Modifier.weight(1f)
+                )
+
+                IconButton(onClick = onOpenNotifications) {
+                    Icon(
+                        Icons.Default.NotificationsOff,
+                        contentDescription = "Silent Notifications",
+                        tint = primaryInk
+                    )
+                }
+
+                IconButton(onClick = onOpenSettings) {
+                    Icon(
+                        Icons.Default.Settings,
+                        contentDescription = "Settings",
+                        tint = primaryInk
+                    )
+                }
+            }
+
+            // Optional quick row: Home link + Hidden toggle
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TextButton(onClick = onFlipHome) {
-                    Text("← Home", fontSize = 13.sp)
+                    Text("← Home", fontSize = 12.sp, color = secondaryInk)
                 }
-                Text("All Apps", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                FilterChip(
-                    selected = showHiddenApps,
-                    onClick = { showHiddenApps = !showHiddenApps },
-                    label = { Icon(Icons.Default.VisibilityOff, contentDescription = "Hidden", modifier = Modifier.size(16.dp)) }
-                )
-            }
-
-            // Work / Personal Tabs inside Drawer (Zen Detox style)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ProfileTag.entries.forEach { tag ->
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ProfileTag.entries.forEach { tag ->
+                        FilterChip(
+                            selected = settings.activeProfile == tag,
+                            onClick = { vm.setActiveProfile(tag) },
+                            label = { Text(tag.name.lowercase().replaceFirstChar { it.uppercase() }, fontSize = 10.sp) }
+                        )
+                    }
                     FilterChip(
-                        selected = settings.activeProfile == tag,
-                        onClick = { vm.setActiveProfile(tag) },
-                        label = { Text(tag.name.lowercase().replaceFirstChar { it.uppercase() }, fontSize = 11.sp) }
+                        selected = showHiddenApps,
+                        onClick = { showHiddenApps = !showHiddenApps },
+                        label = { Icon(Icons.Default.VisibilityOff, contentDescription = "Hidden", modifier = Modifier.size(14.dp)) }
                     )
                 }
             }
-
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                placeholder = { Text("Search apps... (long-press to manage)") },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 8.dp)
-            )
 
             LazyColumn(
                 state = listState,
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                items(filteredApps.size, key = { filteredApps[it].packageName }) { index ->
-                    val app = filteredApps[index]
-                    val currentLetter = app.displayName.firstOrNull()?.uppercaseChar()?.let {
-                        if (it in 'A'..'Z') it else '#'
-                    } ?: '#'
-                    val prevLetter = if (index > 0) {
-                        filteredApps[index - 1].displayName.firstOrNull()?.uppercaseChar()?.let {
-                            if (it in 'A'..'Z') it else '#'
-                        } ?: '#'
-                    } else null
-
-                    if (settings.appSortOrder == AppSortOrder.ALPHABETICAL && currentLetter != prevLetter) {
+                if (newInstalls.isNotEmpty() && searchQuery.isBlank()) {
+                    item {
                         Text(
-                            text = currentLetter.toString(),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(top = 10.dp, bottom = 2.dp, start = 4.dp)
+                            text = "New Installs",
+                            fontSize = 14.sp,
+                            color = secondaryInk,
+                            modifier = Modifier.padding(top = 6.dp, bottom = 4.dp)
                         )
                     }
+                    item {
+                        Column {
+                            newInstalls.forEach { app ->
+                                Text(
+                                    text = app.displayName,
+                                    fontSize = 19.sp,
+                                    color = primaryInk,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .combinedClickable(
+                                            onClick = { handleAppTap(app) },
+                                            onLongClick = { selectedAppForManage = app }
+                                        )
+                                        .padding(start = 14.dp, top = 8.dp, bottom = 10.dp)
+                                )
+                            }
+                            HorizontalDivider(color = primaryInk.copy(alpha = 0.25f))
+                            Spacer(Modifier.height(6.dp))
+                        }
+                    }
+                }
 
+                items(filteredApps.size, key = { filteredApps[it].packageName }) { index ->
+                    val app = filteredApps[index]
                     val todayMin = usageMap[app.packageName]?.todayMinutes ?: 0
                     LauncherAppRow(
                         app = app,
                         todayMinutes = todayMin,
                         showDots = settings.homeAppDisplayMode == HomeAppDisplayMode.MINIMAL_DOTS,
+                        primaryInk = primaryInk,
+                        secondaryInk = secondaryInk,
                         onClick = { handleAppTap(app) },
                         onLongClick = { selectedAppForManage = app }
                     )
@@ -581,6 +697,10 @@ fun AllAppsFlipScreen(
         AppEntryTimeDialog(
             appName = app.displayName,
             onDismiss = { pendingEntryPromptApp = null },
+            onOpenManage = {
+                pendingEntryPromptApp = null
+                selectedAppForManage = app
+            },
             onSelectMinutes = { mins ->
                 pendingEntryPromptApp = null
                 vm.grantEntryAndLaunch(app.packageName, mins)
@@ -611,26 +731,18 @@ fun AllAppsFlipScreen(
 }
 
 @Composable
-private fun ClockHeader(now: LocalDateTime, style: ClockStyle, use24h: Boolean) {
-    val pattern = if (use24h) "HH:mm" else "hh:mm a"
-    val timeText = now.format(DateTimeFormatter.ofPattern(pattern))
-    val dateText = now.format(DateTimeFormatter.ofPattern("EEE, d MMM"))
+private fun ClockHeader(now: LocalDateTime, style: ClockStyle, use24h: Boolean, primaryColor: Color) {
+    val pattern = if (use24h) "h:mm a" else "h:mm a"
+    val finalPattern = if (use24h) "HH:mm" else pattern
+    val timeText = now.format(DateTimeFormatter.ofPattern(finalPattern))
     when (style) {
-        ClockStyle.MINIMAL -> Text(timeText, fontSize = 48.sp, fontWeight = FontWeight.Light, color = MaterialTheme.colorScheme.onBackground)
-        ClockStyle.EDITORIAL -> Column {
-            Text(dateText.uppercase(), fontSize = 11.sp, letterSpacing = 2.sp, color = MaterialTheme.colorScheme.primary)
-            Text(timeText, fontSize = 50.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
-        }
+        ClockStyle.MINIMAL -> Text(timeText, fontSize = 44.sp, fontWeight = FontWeight.Normal, color = primaryColor)
+        ClockStyle.EDITORIAL -> Text(timeText, fontSize = 48.sp, fontWeight = FontWeight.Bold, color = primaryColor)
         ClockStyle.STACKED -> Row(verticalAlignment = Alignment.Bottom) {
-            Text(now.format(DateTimeFormatter.ofPattern(if (use24h) "HH" else "hh")), fontSize = 46.sp, fontWeight = FontWeight.Bold)
-            Text(":${now.format(DateTimeFormatter.ofPattern("mm"))}", fontSize = 46.sp, fontWeight = FontWeight.Light, color = MaterialTheme.colorScheme.primary)
+            Text(now.format(DateTimeFormatter.ofPattern(if (use24h) "HH" else "hh")), fontSize = 46.sp, fontWeight = FontWeight.Bold, color = primaryColor)
+            Text(":${now.format(DateTimeFormatter.ofPattern("mm"))}", fontSize = 46.sp, fontWeight = FontWeight.Light, color = primaryColor.copy(alpha = 0.85f))
         }
-        ClockStyle.COMPACT -> Text(
-            timeText,
-            fontSize = 24.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onBackground
-        )
+        ClockStyle.COMPACT -> Text(timeText, fontSize = 28.sp, fontWeight = FontWeight.SemiBold, color = primaryColor)
     }
 }
 
@@ -640,6 +752,8 @@ private fun LauncherAppRow(
     app: ManagedAppEntity,
     todayMinutes: Int,
     showDots: Boolean,
+    primaryInk: Color,
+    secondaryInk: Color,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
@@ -647,14 +761,14 @@ private fun LauncherAppRow(
         modifier = Modifier
             .fillMaxWidth()
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(vertical = 10.dp, horizontal = 4.dp),
+            .padding(vertical = 11.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (showDots) {
             Surface(
                 shape = CircleShape,
-                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
-                modifier = Modifier.size(8.dp)
+                color = primaryInk.copy(alpha = 0.55f),
+                modifier = Modifier.size(7.dp)
             ) {}
             Spacer(Modifier.width(12.dp))
         }
@@ -663,18 +777,13 @@ private fun LauncherAppRow(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = app.displayName,
-                    fontSize = 18.sp,
-                    fontWeight = if (app.isFavorite) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (app.isHidden) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onBackground
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Normal,
+                    color = if (app.isHidden) secondaryInk else primaryInk
                 )
                 if (app.isFavorite) {
                     Spacer(Modifier.width(6.dp))
-                    Icon(
-                        Icons.Default.Star,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(14.dp)
-                    )
+                    Icon(Icons.Default.Star, contentDescription = null, tint = primaryInk.copy(alpha = 0.7f), modifier = Modifier.size(13.dp))
                 }
             }
             val tags = buildList {
@@ -684,20 +793,8 @@ private fun LauncherAppRow(
                 if (app.strictReelsBlock) add("Reels Blocked")
             }
             if (tags.isNotEmpty()) {
-                Text(
-                    text = tags.joinToString(" • "),
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Text(text = tags.joinToString(" • "), fontSize = 11.sp, color = secondaryInk)
             }
-        }
-
-        if (app.profileTag != ProfileTag.ALL) {
-            Text(
-                text = app.profileTag.name,
-                fontSize = 10.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
     }
 }
@@ -822,64 +919,181 @@ fun AppManageDialog(
     )
 }
 
+/**
+ * Exact Zen Detox Step-Slider Popup matching Screenshot 4 (135813):
+ * Centered App Name + Settings/Tune + Close icon,
+ * "Select the time that you intend to spend on this app."
+ * Discrete Slider: 0 -> 1 min -> 5 min -> 10 min, plus expandable "more options v".
+ */
 @Composable
 private fun AppEntryTimeDialog(
     appName: String,
     onDismiss: () -> Unit,
+    onOpenManage: () -> Unit,
     onSelectMinutes: (Int) -> Unit
 ) {
+    var stepIndex by remember { mutableIntStateOf(0) }
+    var showMoreOptions by remember { mutableStateOf(false) }
     var customMin by remember { mutableStateOf("") }
     var selectedReason by remember { mutableStateOf("Quick Reply") }
-    val reasons = listOf("Quick Reply", "Work / Study", "Break", "Just Checking")
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Kitni der $appName use karna hai?") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val stops = listOf(0, 1, 5, 10)
+    val chosenMinutes = stops.getOrElse(stepIndex) { 0 }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = Color(0xFF0E1528),
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, Color(0xFF33415C), RoundedCornerShape(18.dp))
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                // Header: App Name + Tune + Close
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Spacer(Modifier.size(32.dp))
+                    Text(
+                        text = appName,
+                        color = Color.White,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Medium,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = onOpenManage, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Default.Tune, contentDescription = "App rules", tint = Color(0xFFCBD5E1), modifier = Modifier.size(18.dp))
+                    }
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Default.Close, contentDescription = "Close", tint = Color(0xFFCBD5E1), modifier = Modifier.size(18.dp))
+                    }
+                }
+
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 8.dp),
+                    color = Color(0xFF28344E)
+                )
+
                 Text(
-                    "Entry time select karein — time khatam hone par app auto-lock + cooldown ho jayega.",
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = "Select the time that you intend to spend\non this app.",
+                    color = Color(0xFFE2E8F0),
+                    fontSize = 14.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(vertical = 6.dp)
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    reasons.take(2).forEach { reason ->
-                        FilterChip(
-                            selected = selectedReason == reason,
-                            onClick = { selectedReason = reason },
-                            label = { Text(reason, fontSize = 11.sp) }
+
+                Spacer(Modifier.height(10.dp))
+
+                // Step-slider (0 -> 1m -> 5m -> 10m)
+                Slider(
+                    value = stepIndex.toFloat(),
+                    onValueChange = { stepIndex = it.roundToInt().coerceIn(0, 3) },
+                    valueRange = 0f..3f,
+                    steps = 2,
+                    colors = SliderDefaults.colors(
+                        thumbColor = Color.White,
+                        activeTrackColor = Color(0xFFCBD5E1),
+                        inactiveTrackColor = Color(0xFF475569),
+                        activeTickColor = Color.White,
+                        inactiveTickColor = Color(0xFF94A3B8)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Spacer(Modifier.width(24.dp))
+                    listOf(1 to "1 min", 2 to "5 min", 3 to "10 min").forEach { (idx, label) ->
+                        Text(
+                            text = label,
+                            color = if (stepIndex == idx) Color(0xFF6EE7B7) else Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = if (stepIndex == idx) FontWeight.Bold else FontWeight.Normal,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onSelectMinutes(stops[idx]) }
+                                .padding(horizontal = 6.dp, vertical = 4.dp)
                         )
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(1, 5, 10, 15, 30).forEach { mins ->
-                        FilterChip(
-                            selected = false,
-                            onClick = { onSelectMinutes(mins) },
-                            label = { Text("${mins}m", fontWeight = FontWeight.Bold) }
-                        )
+
+                if (chosenMinutes > 0) {
+                    Spacer(Modifier.height(12.dp))
+                    Button(
+                        onClick = { onSelectMinutes(chosenMinutes) },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF6EE7B7), contentColor = Color(0xFF0A0E17)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Open $appName for $chosenMinutes min", fontWeight = FontWeight.Bold)
                     }
                 }
-                OutlinedTextField(
-                    value = customMin,
-                    onValueChange = { if (it.length <= 3 && it.all(Char::isDigit)) customMin = it },
-                    label = { Text("Ya custom minutes likhein") },
-                    singleLine = true
-                )
-            }
-        },
-        confirmButton = {
-            val parsed = customMin.toIntOrNull()
-            if (parsed != null && parsed > 0) {
-                TextButton(onClick = { onSelectMinutes(parsed) }) {
-                    Text("Open for ${parsed}m")
+
+                Spacer(Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.End)
+                        .clickable { showMoreOptions = !showMoreOptions }
+                        .padding(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("more options", color = Color(0xFFCBD5E1), fontSize = 12.sp)
+                    Icon(
+                        if (showMoreOptions) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = Color(0xFFCBD5E1),
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+
+                if (showMoreOptions) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("Quick Reply", "Work/Study", "Break").forEach { reason ->
+                                FilterChip(
+                                    selected = selectedReason == reason,
+                                    onClick = { selectedReason = reason },
+                                    label = { Text(reason, fontSize = 10.sp) }
+                                )
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            listOf(15, 30).forEach { mins ->
+                                FilterChip(
+                                    selected = false,
+                                    onClick = { onSelectMinutes(mins) },
+                                    label = { Text("${mins}m", fontSize = 12.sp) }
+                                )
+                            }
+                            OutlinedTextField(
+                                value = customMin,
+                                onValueChange = { if (it.length <= 3 && it.all(Char::isDigit)) customMin = it },
+                                label = { Text("Custom", fontSize = 11.sp) },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            val parsed = customMin.toIntOrNull()
+                            if (parsed != null && parsed > 0) {
+                                TextButton(onClick = { onSelectMinutes(parsed) }) { Text("Go") }
+                            }
+                        }
+                    }
                 }
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Rehne Do") }
         }
-    )
+    }
 }
 
 @Composable

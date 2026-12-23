@@ -377,9 +377,10 @@ class ZenithViewModel(application: Application) : AndroidViewModel(application) 
 
     fun updateWallpaperConfig(
         style: com.zenith.detox.data.prefs.ZenWallpaperStyle = settings.value.wallpaperStyle,
-        intensity: Float = settings.value.wallpaperIntensity
+        intensity: Float = settings.value.wallpaperIntensity,
+        customUri: String? = null
     ) = viewModelScope.launch {
-        prefs.setWallpaperConfig(style, intensity)
+        prefs.setWallpaperConfig(style, intensity, customUri)
     }
 
     fun updateHomeScreenConfig(
