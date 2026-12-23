@@ -25,6 +25,14 @@ enum class AppLanguage(val code: String, val label: String) {
 }
 
 enum class ProPlanType { NONE, YEARLY, LIFETIME }
+enum class FlipTransitionStyle { BOOK_3D_FLIP, SMOOTH_SLIDE, DEPTH_FADE }
+enum class FlipPanelId(val title: String, val subtitle: String) {
+    REEL_GATE_AND_BLOCKER("Blocker & 7s Reel Gate", "Hard Mode, Allow-Only, Schedules, DNS Shield"),
+    HABITS("Habits & Goals", "Good/Bad habits, Heatmap, Confetti"),
+    WELLNESS_SCORE("Wellness Score", "Focus + Sleep + Rest Score, Gems, 7-Day Report"),
+    NOTIFICATION_DIGEST("Notification Digest", "Essential vs Summary vs Focus-Blocked"),
+    SETUP_AND_THEMES("Setup, Theme & Permissions", "Monochrome/Material, Clock, Fonts, Permissions")
+}
 
 data class DetoxSettings(
     val themeMode: LauncherThemeMode = LauncherThemeMode.MONOCHROME_DETOX,
@@ -51,7 +59,14 @@ data class DetoxSettings(
     val totalFocusGems: Int = 0,
     val firstLaunchEpochMs: Long = 0L,
     val isProUnlocked: Boolean = false,
-    val proPlanType: ProPlanType = ProPlanType.NONE
+    val proPlanType: ProPlanType = ProPlanType.NONE,
+    val leftFlipEnabled: Boolean = true,
+    val rightFlipEnabled: Boolean = true,
+    val flipTransitionStyle: FlipTransitionStyle = FlipTransitionStyle.BOOK_3D_FLIP,
+    val leftFlipPanelOrder: List<FlipPanelId> = FlipPanelId.entries.toList(),
+    val hiddenFlipPanels: Set<FlipPanelId> = emptySet(),
+    val showWaveBarInRightFlip: Boolean = true,
+    val showUsageBadgesOnHome: Boolean = true
 ) {
     val isHardModeCurrentlyLocked: Boolean
         get() = hardModeActiveUntilMs > System.currentTimeMillis()
@@ -85,9 +100,28 @@ class DetoxPreferences(private val context: Context) {
         val FIRST_LAUNCH_MS = longPreferencesKey("first_launch_ms")
         val IS_PRO_UNLOCKED = booleanPreferencesKey("is_pro_unlocked")
         val PRO_PLAN_TYPE = stringPreferencesKey("pro_plan_type")
+        val LEFT_FLIP_ENABLED = booleanPreferencesKey("left_flip_enabled")
+        val RIGHT_FLIP_ENABLED = booleanPreferencesKey("right_flip_enabled")
+        val FLIP_STYLE = stringPreferencesKey("flip_style")
+        val LEFT_FLIP_ORDER = stringPreferencesKey("left_flip_order")
+        val HIDDEN_FLIP_PANELS = stringPreferencesKey("hidden_flip_panels")
+        val SHOW_WAVE_RIGHT = booleanPreferencesKey("show_wave_right")
+        val SHOW_USAGE_HOME = booleanPreferencesKey("show_usage_home")
     }
 
     val settingsFlow: Flow<DetoxSettings> = context.dataStore.data.map { p ->
+        val parsedOrder = p[Keys.LEFT_FLIP_ORDER]
+            ?.split(",")
+            ?.mapNotNull { name -> runCatching { FlipPanelId.valueOf(name) }.getOrNull() }
+            ?.distinct()
+            .orEmpty()
+        val fullOrder = (parsedOrder + FlipPanelId.entries.filter { it !in parsedOrder })
+        val hiddenSet = p[Keys.HIDDEN_FLIP_PANELS]
+            ?.split(",")
+            ?.mapNotNull { name -> runCatching { FlipPanelId.valueOf(name) }.getOrNull() }
+            ?.toSet()
+            ?: emptySet()
+
         DetoxSettings(
             themeMode = p[Keys.THEME_MODE]?.let { runCatching { LauncherThemeMode.valueOf(it) }.getOrNull() }
                 ?: LauncherThemeMode.MONOCHROME_DETOX,
@@ -120,8 +154,38 @@ class DetoxPreferences(private val context: Context) {
             firstLaunchEpochMs = p[Keys.FIRST_LAUNCH_MS] ?: 0L,
             isProUnlocked = p[Keys.IS_PRO_UNLOCKED] ?: false,
             proPlanType = p[Keys.PRO_PLAN_TYPE]?.let { runCatching { ProPlanType.valueOf(it) }.getOrNull() }
-                ?: ProPlanType.NONE
+                ?: ProPlanType.NONE,
+            leftFlipEnabled = p[Keys.LEFT_FLIP_ENABLED] ?: true,
+            rightFlipEnabled = p[Keys.RIGHT_FLIP_ENABLED] ?: true,
+            flipTransitionStyle = p[Keys.FLIP_STYLE]?.let { runCatching { FlipTransitionStyle.valueOf(it) }.getOrNull() }
+                ?: FlipTransitionStyle.BOOK_3D_FLIP,
+            leftFlipPanelOrder = fullOrder,
+            hiddenFlipPanels = hiddenSet,
+            showWaveBarInRightFlip = p[Keys.SHOW_WAVE_RIGHT] ?: true,
+            showUsageBadgesOnHome = p[Keys.SHOW_USAGE_HOME] ?: true
         )
+    }
+
+    suspend fun setFlipConfig(
+        leftEnabled: Boolean,
+        rightEnabled: Boolean,
+        style: FlipTransitionStyle,
+        showWaveInRight: Boolean,
+        showUsageHome: Boolean
+    ) = context.dataStore.edit {
+        it[Keys.LEFT_FLIP_ENABLED] = leftEnabled
+        it[Keys.RIGHT_FLIP_ENABLED] = rightEnabled
+        it[Keys.FLIP_STYLE] = style.name
+        it[Keys.SHOW_WAVE_RIGHT] = showWaveInRight
+        it[Keys.SHOW_USAGE_HOME] = showUsageHome
+    }
+
+    suspend fun setLeftFlipPanelOrder(order: List<FlipPanelId>) = context.dataStore.edit {
+        it[Keys.LEFT_FLIP_ORDER] = order.joinToString(",") { id -> id.name }
+    }
+
+    suspend fun setHiddenFlipPanels(hidden: Set<FlipPanelId>) = context.dataStore.edit {
+        it[Keys.HIDDEN_FLIP_PANELS] = hidden.joinToString(",") { id -> id.name }
     }
 
     suspend fun ensureFirstLaunchRecorded(installTimeMs: Long) = context.dataStore.edit {

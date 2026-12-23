@@ -347,4 +347,31 @@ class ZenithViewModel(application: Application) : AndroidViewModel(application) 
     fun setNotifDigest(enabled: Boolean) = viewModelScope.launch { prefs.setNotificationDigestEnabled(enabled) }
     fun setVpnBlocker(enabled: Boolean) = viewModelScope.launch { prefs.setVpnBlockerEnabled(enabled) }
     fun setDoubleTapSleep(enabled: Boolean) = viewModelScope.launch { prefs.setDoubleTapToSleep(enabled) }
+
+    fun updateFlipConfig(
+        leftEnabled: Boolean = settings.value.leftFlipEnabled,
+        rightEnabled: Boolean = settings.value.rightFlipEnabled,
+        style: com.zenith.detox.data.prefs.FlipTransitionStyle = settings.value.flipTransitionStyle,
+        showWaveInRight: Boolean = settings.value.showWaveBarInRightFlip,
+        showUsageHome: Boolean = settings.value.showUsageBadgesOnHome
+    ) = viewModelScope.launch {
+        prefs.setFlipConfig(leftEnabled, rightEnabled, style, showWaveInRight, showUsageHome)
+    }
+
+    fun toggleFlipPanelVisibility(panelId: com.zenith.detox.data.prefs.FlipPanelId) = viewModelScope.launch {
+        val current = settings.value.hiddenFlipPanels.toMutableSet()
+        if (panelId in current) current.remove(panelId) else current.add(panelId)
+        prefs.setHiddenFlipPanels(current)
+    }
+
+    fun moveFlipPanel(panelId: com.zenith.detox.data.prefs.FlipPanelId, direction: Int) = viewModelScope.launch {
+        val list = settings.value.leftFlipPanelOrder.toMutableList()
+        val idx = list.indexOf(panelId)
+        if (idx < 0) return@launch
+        val target = (idx + direction).coerceIn(0, list.lastIndex)
+        if (target == idx) return@launch
+        val item = list.removeAt(idx)
+        list.add(target, item)
+        prefs.setLeftFlipPanelOrder(list)
+    }
 }
