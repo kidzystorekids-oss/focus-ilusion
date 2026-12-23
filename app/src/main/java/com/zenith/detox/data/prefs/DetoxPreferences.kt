@@ -99,7 +99,9 @@ data class DetoxSettings(
     val leftFlipPanelOrder: List<FlipPanelId> = FlipPanelId.entries.toList(),
     val hiddenFlipPanels: Set<FlipPanelId> = emptySet(),
     val showWaveBarInRightFlip: Boolean = true,
-    val showUsageBadgesOnHome: Boolean = true
+    val showUsageBadgesOnHome: Boolean = true,
+    val entryTimePromptEnabled: Boolean = true,
+    val defaultCooldownMinutes: Int = 5
 ) {
     val isHardModeCurrentlyLocked: Boolean
         get() = hardModeActiveUntilMs > System.currentTimeMillis()
@@ -150,6 +152,8 @@ class DetoxPreferences(private val context: Context) {
         val HIDDEN_FLIP_PANELS = stringPreferencesKey("hidden_flip_panels")
         val SHOW_WAVE_RIGHT = booleanPreferencesKey("show_wave_right")
         val SHOW_USAGE_HOME = booleanPreferencesKey("show_usage_home")
+        val ENTRY_TIME_PROMPT = booleanPreferencesKey("entry_time_prompt")
+        val DEFAULT_COOLDOWN_MIN = intPreferencesKey("default_cooldown_min")
     }
 
     val settingsFlow: Flow<DetoxSettings> = context.dataStore.data.map { p ->
@@ -218,8 +222,15 @@ class DetoxPreferences(private val context: Context) {
             leftFlipPanelOrder = fullOrder,
             hiddenFlipPanels = hiddenSet,
             showWaveBarInRightFlip = p[Keys.SHOW_WAVE_RIGHT] ?: true,
-            showUsageBadgesOnHome = p[Keys.SHOW_USAGE_HOME] ?: true
+            showUsageBadgesOnHome = p[Keys.SHOW_USAGE_HOME] ?: true,
+            entryTimePromptEnabled = p[Keys.ENTRY_TIME_PROMPT] ?: true,
+            defaultCooldownMinutes = p[Keys.DEFAULT_COOLDOWN_MIN] ?: 5
         )
+    }
+
+    suspend fun setEntryTimeConfig(enabled: Boolean, cooldownMin: Int) = context.dataStore.edit {
+        it[Keys.ENTRY_TIME_PROMPT] = enabled
+        it[Keys.DEFAULT_COOLDOWN_MIN] = cooldownMin
     }
 
     suspend fun setWallpaperConfig(style: ZenWallpaperStyle, intensity: Float) = context.dataStore.edit {

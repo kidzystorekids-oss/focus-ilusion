@@ -46,6 +46,7 @@ class DetoxAccessibilityService : AccessibilityService() {
     private val fallbackReelChecker = object : Runnable {
         override fun run() {
             checkFallbackReelDuration()
+            checkActiveSessionExpiry()
             mainHandler.postDelayed(this, 2000L)
         }
     }
@@ -191,8 +192,21 @@ class DetoxAccessibilityService : AccessibilityService() {
         val (todayMs, _) = UsageStatsHelper.getAppScreenTimeStats(applicationContext, pkg)
         val todayMinutes = (todayMs / 60_000L).toInt()
         val rules = db.focusRuleDao().getEnabledSync()
+        val grantExpiry = sessionGrantExpiryMap[pkg]?.first ?: 0L
+        val cooldownEnd = cooldownExpiryMap[pkg] ?: 0L
 
-        when (val decision = RuleEngine.evaluateAppAccess(pkg, appConfig, todayMinutes, updatedOpenCount, rules, settings)) {
+        when (
+            val decision = RuleEngine.evaluateAppAccess(
+                packageName = pkg,
+                appConfig = appConfig,
+                todayUsageMinutes = todayMinutes,
+                todayOpensCount = updatedOpenCount,
+                activeRules = rules,
+                settings = settings,
+                activeSessionGrantUntilMs = grantExpiry,
+                cooldownUntilMs = cooldownEnd
+            )
+        ) {
             is AppAccessDecision.HardBlocked -> {
                 overlayManager.showHardBlockOverlay(
                     appName = appConfig?.displayName ?: appDisplayName(pkg),
@@ -200,6 +214,16 @@ class DetoxAccessibilityService : AccessibilityService() {
                     isHardMode = decision.isHardMode,
                     useAccessibilityOverlay = true,
                     onGoHome = { goToZenithHome() }
+                )
+            }
+            is AppAccessDecision.AskEntryTime -> {
+                overlayManager.showAppEntryTimePrompt(
+                    appName = decision.appName,
+                    useAccessibilityOverlay = true,
+                    onTimeSelected = { mins, _ ->
+                        grantSession(pkg, mins)
+                    },
+                    onCancelGoHome = { goToZenithHome() }
                 )
             }
             is AppAccessDecision.BreatheDelay -> {
@@ -215,6 +239,41 @@ class DetoxAccessibilityService : AccessibilityService() {
                 )
             }
             AppAccessDecision.Allowed -> Unit
+        }
+    }
+
+    private fun checkActiveSessionExpiry() {
+        val pkg = currentForegroundPkg
+        if (pkg.isBlank() || overlayManager.isShowing) return
+        val grant = sessionGrantExpiryMap[pkg] ?: return
+        val now = System.currentTimeMillis()
+        if (now < grant.first) return
+
+        scope.launch {
+            val settings = prefs.settingsFlow.first()
+            val appConfig = db.managedAppDao().getByPackage(pkg)
+            sessionGrantExpiryMap.remove(pkg)
+
+            overlayManager.showSessionTimeUpOverlay(
+                appName = appConfig?.displayName ?: appDisplayName(pkg),
+                grantedMinutes = grant.second,
+                allowExtraMinutes = !settings.isHardModeCurrentlyLocked,
+                useAccessibilityOverlay = true,
+                onAddTwoMinutes = {
+                    grantSession(pkg, 2)
+                },
+                onExitHome = {
+                    val cooldownMin = if ((appConfig?.cooldownMinutes ?: 0) > 0) {
+                        appConfig!!.cooldownMinutes
+                    } else {
+                        settings.defaultCooldownMinutes
+                    }
+                    if (cooldownMin > 0) {
+                        cooldownExpiryMap[pkg] = System.currentTimeMillis() + cooldownMin * 60_000L
+                    }
+                    goToZenithHome()
+                }
+            )
         }
     }
 
@@ -429,6 +488,14 @@ class DetoxAccessibilityService : AccessibilityService() {
     companion object {
         @Volatile
         var instance: DetoxAccessibilityService? = null
+
+        val sessionGrantExpiryMap = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Int>>()
+        val cooldownExpiryMap = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+        fun grantSession(pkg: String, minutes: Int) {
+            val safeMin = minutes.coerceIn(1, 180)
+            sessionGrantExpiryMap[pkg] = (System.currentTimeMillis() + safeMin * 60_000L) to safeMin
+        }
 
         val REEL_TARGET_PACKAGES = setOf(
             "com.google.android.youtube",

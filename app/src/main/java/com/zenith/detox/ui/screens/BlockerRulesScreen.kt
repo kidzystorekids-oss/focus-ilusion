@@ -142,6 +142,41 @@ fun BlockerRulesScreen(vm: ZenithViewModel) {
             }
         }
 
+        // 1b. App Entry Time Prompt & Post-Session Cooldown
+        item {
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("App Entry Time Prompt (Zen Detox)", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                            Text(
+                                "App kholne se pehle time puchhega (1m/5m/10m/15m) aur time khatam hone par lock + cooldown lagayega.",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = settings.entryTimePromptEnabled,
+                            onCheckedChange = { vm.setEntryTimeConfig(it, settings.defaultCooldownMinutes) }
+                        )
+                    }
+                    Text("Default Post-Session Cooldown: ${settings.defaultCooldownMinutes} min", fontSize = 12.sp)
+                    Slider(
+                        value = settings.defaultCooldownMinutes.toFloat(),
+                        onValueChange = { vm.setEntryTimeConfig(settings.entryTimePromptEnabled, it.toInt()) },
+                        valueRange = 0f..30f
+                    )
+                }
+            }
+        }
+
         // 2. Hard Mode (#38) + Allow-Only (#39) + Anti-Bypass PIN (#41)
         item {
             Card(

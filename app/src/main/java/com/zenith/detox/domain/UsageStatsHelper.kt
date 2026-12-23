@@ -161,7 +161,8 @@ object UsageStatsHelper {
                     allowDuringAllowOnly = label.lowercase() in setOf("phone", "contacts", "messages", "clock", "settings"),
                     enableBreatheDelay = isDistracting,
                     enableUsageBreaker = isDistracting,
-                    enableReelEndGate = isReelApp
+                    enableReelEndGate = isReelApp,
+                    askEntryTimePrompt = isDistracting
                 )
             }
             .distinctBy { it.packageName }

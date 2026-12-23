@@ -30,6 +30,8 @@ data class ManagedAppEntity(
     val enableUsageBreaker: Boolean = false,
     val strictReelsBlock: Boolean = false,
     val enableReelEndGate: Boolean = false, // 7s pause + 5s auto-close on YT/IG/FB reels
+    val askEntryTimePrompt: Boolean = false,// Zen Detox App Entry Time Prompt
+    val cooldownMinutes: Int = 0,           // Cooldown after session time ends
     val priorityOrder: Int = 0
 ) {
     val displayName: String

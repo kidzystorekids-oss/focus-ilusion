@@ -9,6 +9,7 @@ import java.time.LocalDateTime
 
 sealed class AppAccessDecision {
     data object Allowed : AppAccessDecision()
+    data class AskEntryTime(val appName: String) : AppAccessDecision()
     data class BreatheDelay(val seconds: Int, val reason: String) : AppAccessDecision()
     data class HardBlocked(val reason: String, val isHardMode: Boolean) : AppAccessDecision()
 }
@@ -45,7 +46,10 @@ object RuleEngine {
         activeRules: List<FocusRuleEntity>,
         settings: DetoxSettings,
         now: LocalDateTime = LocalDateTime.now(),
-        selfPackage: String = "com.zenith.detox"
+        selfPackage: String = "com.zenith.detox",
+        activeSessionGrantUntilMs: Long = 0L,
+        cooldownUntilMs: Long = 0L,
+        nowEpochMs: Long = System.currentTimeMillis()
     ): AppAccessDecision {
         if (packageName == selfPackage || isSystemEssential(packageName)) {
             return AppAccessDecision.Allowed
@@ -97,8 +101,22 @@ object RuleEngine {
             )
         }
 
-        // 5. Normal Mode Mindful Launch Delay ("Breathe", #63)
-        if (appConfig?.enableBreatheDelay == true && settings.breatheDelaySeconds > 0) {
+        // 5. Post-Session Cooldown Lock
+        if (cooldownUntilMs > nowEpochMs) {
+            val remMin = ((cooldownUntilMs - nowEpochMs + 59_999L) / 60_000L).toInt().coerceAtLeast(1)
+            return AppAccessDecision.HardBlocked(
+                reason = "Cooldown active hai — ${remMin}m baad dubara khol sakte hain.",
+                isHardMode = false
+            )
+        }
+
+        // 6. Zen Detox App Entry Time Prompt (if not already granted)
+        if (settings.entryTimePromptEnabled && appConfig?.askEntryTimePrompt == true && activeSessionGrantUntilMs <= nowEpochMs) {
+            return AppAccessDecision.AskEntryTime(appConfig.displayName)
+        }
+
+        // 7. Normal Mode Mindful Launch Delay ("Breathe", #63)
+        if (appConfig?.enableBreatheDelay == true && settings.breatheDelaySeconds > 0 && activeSessionGrantUntilMs <= nowEpochMs) {
             return AppAccessDecision.BreatheDelay(
                 seconds = settings.breatheDelaySeconds,
                 reason = "Breathe for ${settings.breatheDelaySeconds}s — kya aapko abhi ye app kholna zaroori hai?"

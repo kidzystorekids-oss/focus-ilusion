@@ -96,7 +96,20 @@ fun ZenDetoxHomeScreen(
     val usageMap by vm.usageMap.collectAsState()
 
     var selectedAppForManage by remember { mutableStateOf<ManagedAppEntity?>(null) }
+    var pendingEntryPromptApp by remember { mutableStateOf<ManagedAppEntity?>(null) }
+    var cooldownWarningApp by remember { mutableStateOf<Pair<String, Int>?>(null) }
     var now by remember { mutableStateOf(LocalDateTime.now()) }
+
+    fun handleAppTap(app: ManagedAppEntity) {
+        val remCd = vm.getCooldownRemainingMinutes(app.packageName)
+        if (remCd > 0) {
+            cooldownWarningApp = app.displayName to remCd
+        } else if (vm.shouldAskEntryTime(app)) {
+            pendingEntryPromptApp = app
+        } else {
+            vm.launchApp(app.packageName)
+        }
+    }
     var verticalDragSum by remember { mutableFloatStateOf(0f) }
 
     val batteryPct = remember(now) {
@@ -237,7 +250,7 @@ fun ZenDetoxHomeScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .combinedClickable(
-                                onClick = { vm.launchApp(app.packageName) },
+                                onClick = { handleAppTap(app) },
                                 onLongClick = { selectedAppForManage = app }
                             )
                             .padding(vertical = 8.dp),
@@ -339,6 +352,26 @@ fun ZenDetoxHomeScreen(
         }
     }
 
+    pendingEntryPromptApp?.let { app ->
+        AppEntryTimeDialog(
+            appName = app.displayName,
+            onDismiss = { pendingEntryPromptApp = null },
+            onSelectMinutes = { mins ->
+                pendingEntryPromptApp = null
+                vm.grantEntryAndLaunch(app.packageName, mins)
+            }
+        )
+    }
+
+    cooldownWarningApp?.let { (name, remMin) ->
+        AlertDialog(
+            onDismissRequest = { cooldownWarningApp = null },
+            title = { Text("$name Cooldown Active") },
+            text = { Text("Abhi cooldown chal raha hai. $remMin min baad dubara open kar sakte hain.") },
+            confirmButton = { TextButton(onClick = { cooldownWarningApp = null }) { Text("OK") } }
+        )
+    }
+
     selectedAppForManage?.let { app ->
         AppManageDialog(
             app = app,
@@ -396,6 +429,19 @@ fun AllAppsFlipScreen(
     var searchQuery by remember { mutableStateOf("") }
     var showHiddenApps by remember { mutableStateOf(false) }
     var selectedAppForManage by remember { mutableStateOf<ManagedAppEntity?>(null) }
+    var pendingEntryPromptApp by remember { mutableStateOf<ManagedAppEntity?>(null) }
+    var cooldownWarningApp by remember { mutableStateOf<Pair<String, Int>?>(null) }
+
+    fun handleAppTap(app: ManagedAppEntity) {
+        val remCd = vm.getCooldownRemainingMinutes(app.packageName)
+        if (remCd > 0) {
+            cooldownWarningApp = app.displayName to remCd
+        } else if (vm.shouldAskEntryTime(app)) {
+            pendingEntryPromptApp = app
+        } else {
+            vm.launchApp(app.packageName)
+        }
+    }
 
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -512,7 +558,7 @@ fun AllAppsFlipScreen(
                         app = app,
                         todayMinutes = todayMin,
                         showDots = settings.homeAppDisplayMode == HomeAppDisplayMode.MINIMAL_DOTS,
-                        onClick = { vm.launchApp(app.packageName) },
+                        onClick = { handleAppTap(app) },
                         onLongClick = { selectedAppForManage = app }
                     )
                 }
@@ -529,6 +575,26 @@ fun AllAppsFlipScreen(
                 onDoubleTapSleep = { vm.triggerDoubleTapSleep() }
             )
         }
+    }
+
+    pendingEntryPromptApp?.let { app ->
+        AppEntryTimeDialog(
+            appName = app.displayName,
+            onDismiss = { pendingEntryPromptApp = null },
+            onSelectMinutes = { mins ->
+                pendingEntryPromptApp = null
+                vm.grantEntryAndLaunch(app.packageName, mins)
+            }
+        )
+    }
+
+    cooldownWarningApp?.let { (name, remMin) ->
+        AlertDialog(
+            onDismissRequest = { cooldownWarningApp = null },
+            title = { Text("$name Cooldown Active") },
+            text = { Text("Abhi cooldown chal raha hai. $remMin min baad dubara open kar sakte hain.") },
+            confirmButton = { TextButton(onClick = { cooldownWarningApp = null }) { Text("OK") } }
+        )
     }
 
     selectedAppForManage?.let { app ->
@@ -654,6 +720,8 @@ fun AppManageDialog(
     var allowOnlyWhitelist by remember { mutableStateOf(app.allowDuringAllowOnly) }
     var strictReelsBlock by remember { mutableStateOf(app.strictReelsBlock) }
     var reelEndGate by remember { mutableStateOf(app.enableReelEndGate) }
+    var askEntryTime by remember { mutableStateOf(app.askEntryTimePrompt) }
+    var cooldownMin by remember { mutableStateOf(app.cooldownMinutes.toString()) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -692,10 +760,19 @@ fun AppManageDialog(
                         enabled = !isHardModeLocked,
                         modifier = Modifier.weight(1f)
                     )
+                    OutlinedTextField(
+                        value = cooldownMin,
+                        onValueChange = { if (it.all(Char::isDigit)) cooldownMin = it },
+                        label = { Text("Cool Min") },
+                        singleLine = true,
+                        enabled = !isHardModeLocked,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
                 HorizontalDivider()
                 ToggleRow("Pin to Zen Home", isFavorite) { isFavorite = it }
                 ToggleRow("Hide from Home & Drawer (#61)", isHidden) { isHidden = it }
+                ToggleRow("Ask Entry Time (Zen Detox)", askEntryTime) { if (!isHardModeLocked) askEntryTime = it }
                 ToggleRow("Allow in Allow-Only (#39)", allowOnlyWhitelist) { allowOnlyWhitelist = it }
                 ToggleRow("Breathe Delay (#63)", breatheDelay) { if (!isHardModeLocked) breatheDelay = it }
                 ToggleRow("7s Reel-End Gate", reelEndGate) { reelEndGate = it }
@@ -729,6 +806,8 @@ fun AppManageDialog(
                         profileTag = profileTag,
                         dailyLimitMinutes = dailyLimit.toIntOrNull() ?: 0,
                         dailyOpenLimit = openLimit.toIntOrNull() ?: 0,
+                        cooldownMinutes = cooldownMin.toIntOrNull() ?: 0,
+                        askEntryTimePrompt = askEntryTime,
                         allowDuringAllowOnly = allowOnlyWhitelist,
                         enableBreatheDelay = breatheDelay,
                         enableReelEndGate = reelEndGate,
@@ -739,6 +818,66 @@ fun AppManageDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+@Composable
+private fun AppEntryTimeDialog(
+    appName: String,
+    onDismiss: () -> Unit,
+    onSelectMinutes: (Int) -> Unit
+) {
+    var customMin by remember { mutableStateOf("") }
+    var selectedReason by remember { mutableStateOf("Quick Reply") }
+    val reasons = listOf("Quick Reply", "Work / Study", "Break", "Just Checking")
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Kitni der $appName use karna hai?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "Entry time select karein — time khatam hone par app auto-lock + cooldown ho jayega.",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    reasons.take(2).forEach { reason ->
+                        FilterChip(
+                            selected = selectedReason == reason,
+                            onClick = { selectedReason = reason },
+                            label = { Text(reason, fontSize = 11.sp) }
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(1, 5, 10, 15, 30).forEach { mins ->
+                        FilterChip(
+                            selected = false,
+                            onClick = { onSelectMinutes(mins) },
+                            label = { Text("${mins}m", fontWeight = FontWeight.Bold) }
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = customMin,
+                    onValueChange = { if (it.length <= 3 && it.all(Char::isDigit)) customMin = it },
+                    label = { Text("Ya custom minutes likhein") },
+                    singleLine = true
+                )
+            }
+        },
+        confirmButton = {
+            val parsed = customMin.toIntOrNull()
+            if (parsed != null && parsed > 0) {
+                TextButton(onClick = { onSelectMinutes(parsed) }) {
+                    Text("Open for ${parsed}m")
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Rehne Do") }
         }
     )
 }

@@ -82,4 +82,54 @@ class RuleEngineTest {
         assertEquals(94, s)
         assertTrue(r >= 90)
     }
+
+    @Test
+    fun entryTimePrompt_asksBeforeOpeningAndCooldownBlocksAfterExpiry() {
+        val ig = ManagedAppEntity(
+            packageName = "com.instagram.android",
+            originalName = "Instagram",
+            askEntryTimePrompt = true
+        )
+        val settings = DetoxSettings(entryTimePromptEnabled = true)
+        val now = 1_700_000_000_000L
+
+        val ask = RuleEngine.evaluateAppAccess(
+            packageName = "com.instagram.android",
+            appConfig = ig,
+            todayUsageMinutes = 5,
+            todayOpensCount = 1,
+            activeRules = emptyList(),
+            settings = settings,
+            activeSessionGrantUntilMs = 0L,
+            cooldownUntilMs = 0L,
+            nowEpochMs = now
+        )
+        assertTrue(ask is AppAccessDecision.AskEntryTime)
+
+        val granted = RuleEngine.evaluateAppAccess(
+            packageName = "com.instagram.android",
+            appConfig = ig,
+            todayUsageMinutes = 5,
+            todayOpensCount = 1,
+            activeRules = emptyList(),
+            settings = settings,
+            activeSessionGrantUntilMs = now + 5 * 60_000L,
+            cooldownUntilMs = 0L,
+            nowEpochMs = now
+        )
+        assertEquals(AppAccessDecision.Allowed, granted)
+
+        val cooling = RuleEngine.evaluateAppAccess(
+            packageName = "com.instagram.android",
+            appConfig = ig,
+            todayUsageMinutes = 5,
+            todayOpensCount = 1,
+            activeRules = emptyList(),
+            settings = settings,
+            activeSessionGrantUntilMs = 0L,
+            cooldownUntilMs = now + 3 * 60_000L,
+            nowEpochMs = now
+        )
+        assertTrue(cooling is AppAccessDecision.HardBlocked)
+    }
 }

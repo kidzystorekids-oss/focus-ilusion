@@ -407,6 +407,241 @@ class OverlayManager(private val context: Context) {
         }
     }
 
+    fun showAppEntryTimePrompt(
+        appName: String,
+        useAccessibilityOverlay: Boolean = true,
+        onTimeSelected: (minutes: Int, reason: String) -> Unit,
+        onCancelGoHome: () -> Unit
+    ) {
+        mainHandler.post {
+            dismissInternal()
+            val windowType = resolveWindowType(useAccessibilityOverlay) ?: return@post
+
+            val root = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setBackgroundColor(Color.argb(244, 10, 12, 18))
+                setPadding(dp(24), dp(36), dp(24), dp(36))
+                isClickable = true
+                isFocusable = true
+            }
+
+            val card = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(dp(22), dp(24), dp(22), dp(24))
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#161A23"))
+                    cornerRadius = dp(24).toFloat()
+                    setStroke(dp(1), Color.parseColor("#2E3748"))
+                }
+            }
+
+            val badge = TextView(context).apply {
+                text = "MINDFUL APP ENTRY"
+                setTextColor(Color.parseColor("#6EE7B7"))
+                textSize = 12f
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+            }
+
+            val title = TextView(context).apply {
+                text = "Kitni der $appName use karna hai?"
+                setTextColor(Color.WHITE)
+                textSize = 20f
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setPadding(0, dp(8), 0, dp(4))
+            }
+
+            val sub = TextView(context).apply {
+                text = "Time select karein — time khatam hote hi app lock ho jayega"
+                setTextColor(Color.parseColor("#9CA3AF"))
+                textSize = 12f
+                gravity = Gravity.CENTER
+                setPadding(0, 0, 0, dp(16))
+            }
+
+            var selectedReason = "Quick Check"
+            val reasons = listOf("Quick Reply", "Work / Study", "Break", "Just Checking")
+            val reasonRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+            }
+            val reasonBtns = mutableListOf<Button>()
+            reasons.forEach { reason ->
+                val b = Button(context).apply {
+                    text = reason
+                    textSize = 10f
+                    setPadding(dp(8), dp(6), dp(8), dp(6))
+                    setTextColor(if (reason == selectedReason) Color.parseColor("#0D0F14") else Color.WHITE)
+                    background = GradientDrawable().apply {
+                        setColor(if (reason == selectedReason) Color.parseColor("#6EE7B7") else Color.parseColor("#1F2430"))
+                        cornerRadius = dp(10).toFloat()
+                    }
+                    setOnClickListener {
+                        selectedReason = reason
+                        reasonBtns.forEachIndexed { idx, btn ->
+                            val active = reasons[idx] == selectedReason
+                            btn.setTextColor(if (active) Color.parseColor("#0D0F14") else Color.WHITE)
+                            (btn.background as? GradientDrawable)?.setColor(
+                                if (active) Color.parseColor("#6EE7B7") else Color.parseColor("#1F2430")
+                            )
+                        }
+                    }
+                }
+                reasonBtns.add(b)
+                reasonRow.addView(b, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    leftMargin = dp(3)
+                    rightMargin = dp(3)
+                })
+            }
+
+            val presetsRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                setPadding(0, dp(14), 0, dp(12))
+            }
+            listOf(1, 5, 10, 15, 30).forEach { mins ->
+                val btn = Button(context).apply {
+                    text = "${mins}m"
+                    setTextColor(Color.WHITE)
+                    typeface = Typeface.DEFAULT_BOLD
+                    background = GradientDrawable().apply {
+                        setColor(Color.parseColor("#242B38"))
+                        cornerRadius = dp(12).toFloat()
+                    }
+                    setOnClickListener {
+                        dismissInternal()
+                        onTimeSelected(mins, selectedReason)
+                    }
+                }
+                presetsRow.addView(btn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    leftMargin = dp(4)
+                    rightMargin = dp(4)
+                })
+            }
+
+            val exitBtn = Button(context).apply {
+                text = "Rehne Do • Return Home"
+                setTextColor(Color.parseColor("#0D0F14"))
+                typeface = Typeface.DEFAULT_BOLD
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#6EE7B7"))
+                    cornerRadius = dp(14).toFloat()
+                }
+                setPadding(dp(18), dp(12), dp(18), dp(12))
+                setOnClickListener {
+                    dismissInternal()
+                    onCancelGoHome()
+                }
+            }
+
+            card.addView(badge)
+            card.addView(title)
+            card.addView(sub)
+            card.addView(reasonRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            card.addView(presetsRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            card.addView(exitBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            root.addView(card, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+
+            runCatching {
+                windowManager.addView(root, buildOverlayLayoutParams(windowType))
+                currentView = root
+            }
+        }
+    }
+
+    fun showSessionTimeUpOverlay(
+        appName: String,
+        grantedMinutes: Int,
+        allowExtraMinutes: Boolean,
+        useAccessibilityOverlay: Boolean = true,
+        onAddTwoMinutes: () -> Unit,
+        onExitHome: () -> Unit
+    ) {
+        mainHandler.post {
+            dismissInternal()
+            val windowType = resolveWindowType(useAccessibilityOverlay) ?: return@post
+
+            val root = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setBackgroundColor(Color.argb(248, 12, 14, 20))
+                setPadding(dp(28), dp(40), dp(28), dp(40))
+                isClickable = true
+                isFocusable = true
+            }
+
+            val badge = TextView(context).apply {
+                text = "ENTRY TIME COMPLETE"
+                setTextColor(Color.parseColor("#FBBF24"))
+                textSize = 12f
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+            }
+
+            val title = TextView(context).apply {
+                text = "$appName Time's Up!"
+                setTextColor(Color.WHITE)
+                textSize = 24f
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setPadding(0, dp(10), 0, dp(8))
+            }
+
+            val msg = TextView(context).apply {
+                text = "Aapne jo $grantedMinutes min select kiye the woh poore ho gaye."
+                setTextColor(Color.parseColor("#D1D5DB"))
+                textSize = 14f
+                gravity = Gravity.CENTER
+                setPadding(0, 0, 0, dp(22))
+            }
+
+            val homeBtn = Button(context).apply {
+                text = "Exit App & Stay Focused"
+                setTextColor(Color.parseColor("#0D0F14"))
+                typeface = Typeface.DEFAULT_BOLD
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#6EE7B7"))
+                    cornerRadius = dp(14).toFloat()
+                }
+                setPadding(dp(22), dp(14), dp(22), dp(14))
+                setOnClickListener {
+                    dismissInternal()
+                    onExitHome()
+                }
+            }
+
+            root.addView(badge)
+            root.addView(title)
+            root.addView(msg)
+            root.addView(homeBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
+
+            if (allowExtraMinutes) {
+                val extraBtn = Button(context).apply {
+                    text = "+2 Min Extra"
+                    setTextColor(Color.WHITE)
+                    background = GradientDrawable().apply {
+                        setColor(Color.parseColor("#1F2937"))
+                        cornerRadius = dp(14).toFloat()
+                    }
+                    setPadding(dp(20), dp(12), dp(20), dp(12))
+                    setOnClickListener {
+                        dismissInternal()
+                        onAddTwoMinutes()
+                    }
+                }
+                root.addView(extraBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            }
+
+            runCatching {
+                windowManager.addView(root, buildOverlayLayoutParams(windowType))
+                currentView = root
+            }
+        }
+    }
+
     fun dismiss() {
         mainHandler.post { dismissInternal() }
     }

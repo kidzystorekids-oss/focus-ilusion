@@ -396,4 +396,26 @@ class ZenithViewModel(application: Application) : AndroidViewModel(application) 
             use24h, showClock, showDateBattery, showProfileToggle, showBottomShortcuts, alignment, displayMode, appFontSp
         )
     }
+
+    fun setEntryTimeConfig(enabled: Boolean, cooldownMin: Int) = viewModelScope.launch {
+        prefs.setEntryTimeConfig(enabled, cooldownMin)
+    }
+
+    fun shouldAskEntryTime(app: ManagedAppEntity): Boolean {
+        val s = settings.value
+        if (!s.entryTimePromptEnabled || !app.askEntryTimePrompt) return false
+        val grantExpiry = DetoxAccessibilityService.sessionGrantExpiryMap[app.packageName]?.first ?: 0L
+        return grantExpiry <= System.currentTimeMillis()
+    }
+
+    fun getCooldownRemainingMinutes(packageName: String): Int {
+        val until = DetoxAccessibilityService.cooldownExpiryMap[packageName] ?: 0L
+        val now = System.currentTimeMillis()
+        return if (until > now) ((until - now + 59_999L) / 60_000L).toInt().coerceAtLeast(1) else 0
+    }
+
+    fun grantEntryAndLaunch(packageName: String, minutes: Int) {
+        DetoxAccessibilityService.grantSession(packageName, minutes)
+        launchApp(packageName)
+    }
 }

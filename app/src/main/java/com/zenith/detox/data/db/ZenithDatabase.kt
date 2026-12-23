@@ -35,7 +35,7 @@ class ZenithConverters {
         DailyWellnessEntity::class,
         CapturedNotificationEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 @TypeConverters(ZenithConverters::class)
@@ -53,13 +53,20 @@ abstract class ZenithDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: ZenithDatabase? = null
 
+        private val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE managed_apps ADD COLUMN askEntryTimePrompt INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE managed_apps ADD COLUMN cooldownMinutes INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getInstance(context: Context): ZenithDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     ZenithDatabase::class.java,
                     "zenith_detox.db"
-                ).build().also { db ->
+                ).addMigrations(MIGRATION_1_2).build().also { db ->
                     INSTANCE = db
                     CoroutineScope(Dispatchers.IO).launch {
                         seedDefaultsIfEmpty(db)
