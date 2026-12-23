@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ज़ेनिथ डिटॉक्स</string>
+    <string name="accessibility_service_label">ज़ेनिथ डिटॉक्स गार्ड और रील गेट</string>
+    <string name="accessibility_service_description">यूट्यूब शॉर्ट्स, इंस्टाग्राम रील्स और फेसबुक रील्स पर 7 सेकंड का माइंडफुल पॉज़ ओवरले दिखाता है, स्ट्रिक्ट ऐप/वेबसाइट ब्लॉक लागू करता है और हार्ड मोड सुरक्षा देता है।</string>
+    <string name="notification_listener_label">ज़ेनिथ स्मार्ट नोटिफिकेशन फ़िल्टर</string>
+    <string name="device_admin_label">ज़ेनिथ स्ट्रिक्ट अनइंस्टॉल गार्ड</string>
+</resources>

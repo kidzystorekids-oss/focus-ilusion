@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Zenith Detox</string>
+    <string name="accessibility_service_label">Zenith Detox Guard &amp; Reel Gate</string>
+    <string name="accessibility_service_description">Detects YouTube Shorts, Instagram Reels, and Facebook Reels to show the 7-second mindful pause overlay, enforces strict app/website blocking, protects against uninstall during Hard Mode, and enables double-tap to lock screen.</string>
+    <string name="notification_listener_label">Zenith Smart Notification Filter</string>
+    <string name="device_admin_label">Zenith Strict Uninstall Guard</string>
+    <string name="device_admin_description">Prevents bypassing or uninstalling Zenith Detox while Strict / Hard Mode is active.</string>
+</resources>
