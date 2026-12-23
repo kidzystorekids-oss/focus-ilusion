@@ -40,15 +40,27 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
+import com.zenith.detox.billing.PlayBillingManager
+import com.zenith.detox.data.prefs.ProPlanType
+import com.zenith.detox.domain.TrialManager
+import com.zenith.detox.domain.TrialStatus
+import kotlinx.coroutines.flow.map
+
 class ZenithViewModel(application: Application) : AndroidViewModel(application) {
 
     private val ctx = application.applicationContext
     private val db = ZenithDatabase.getInstance(ctx)
     val prefs = DetoxPreferences(ctx)
+    val billingManager = PlayBillingManager(ctx, prefs)
     private val overlayManager = OverlayManager(ctx)
+    private val installTimeMs = TrialManager.getAppInstallTimeMs(ctx)
 
     val settings: StateFlow<DetoxSettings> = prefs.settingsFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, DetoxSettings())
+
+    val trialStatus: StateFlow<TrialStatus> = settings
+        .map { TrialManager.evaluate(it, installTimeMs) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, TrialManager.evaluate(DetoxSettings(), installTimeMs))
 
     val managedApps: StateFlow<List<ManagedAppEntity>> = db.managedAppDao().observeAll()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -90,7 +102,22 @@ class ZenithViewModel(application: Application) : AndroidViewModel(application) 
         }.stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
     init {
+        viewModelScope.launch {
+            prefs.ensureFirstLaunchRecorded(installTimeMs)
+        }
+        billingManager.connect()
         refreshInstalledAppsAndUsage()
+    }
+
+    fun unlockProDebugOnly(planType: ProPlanType) {
+        viewModelScope.launch {
+            prefs.setProStatus(unlocked = true, planType = planType)
+        }
+    }
+
+    override fun onCleared() {
+        billingManager.destroy()
+        super.onCleared()
     }
 
     fun refreshInstalledAppsAndUsage() {

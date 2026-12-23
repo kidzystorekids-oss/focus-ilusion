@@ -9,3 +9,7 @@ Minimalist Android Detox Launcher, Strict Blocker, Habit Tracker & Wellness Scor
 - **Mindful Friction (Normal Mode):** 5–10s "Breathe" launch delay & Usage Breaker reminders.
 - **Habit & Goal Tracker:** Goal stacking, good & bad habits, flexible reminders with smart suppression, calendar heatmap with long-press inspection, and confetti celebration.
 - **Wellness Score & Smart Notification Digest:** Focus + Sleep + Rest score, late-night pickup tracking, Focus Gems, and Essential/Digest/Blocked notification filtering.
+- **3-Day Free Trial & Google Play Billing:** Full 3-day (72h) trial followed by **$1/year** (`zenith_yearly_1usd`) or **$3 Lifetime** (`zenith_lifetime_3usd`).
+
+## Google Search / Landing Page
+- Enable **GitHub Pages** from `main` -> `/docs` folder to publish `docs/index.html` with `sitemap.xml` and `robots.txt` for Google Search Console indexing.

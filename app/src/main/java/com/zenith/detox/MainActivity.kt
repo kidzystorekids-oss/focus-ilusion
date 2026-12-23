@@ -44,6 +44,17 @@ import com.zenith.detox.ui.screens.SettingsAndPermissionsScreen
 import com.zenith.detox.ui.screens.WellnessAndDigestScreen
 import com.zenith.detox.ui.theme.ZenithTheme
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import com.zenith.detox.ui.screens.PaywallScreen
+
 class MainActivity : ComponentActivity() {
 
     private val vm: ZenithViewModel by viewModels()
@@ -54,7 +65,9 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val settings by vm.settings.collectAsState()
+            val trialStatus by vm.trialStatus.collectAsState()
             var currentTab by remember { mutableIntStateOf(0) }
+            var showUpgradeSheet by remember { mutableStateOf(false) }
             var pinVerifiedForBlocker by remember { mutableStateOf(false) }
             var showPinPrompt by remember { mutableStateOf(false) }
             var pinAttempt by remember { mutableStateOf("") }
@@ -72,59 +85,102 @@ class MainActivity : ComponentActivity() {
             }
 
             ZenithTheme(settings = settings) {
-                Scaffold(
-                    bottomBar = {
-                        NavigationBar {
-                            NavigationBarItem(
-                                selected = currentTab == 0,
-                                onClick = { currentTab = 0 },
-                                icon = { Icon(Icons.Default.Home, contentDescription = "Home") },
-                                label = { Text("Home") }
-                            )
-                            NavigationBarItem(
-                                selected = currentTab == 1,
-                                onClick = {
-                                    if (settings.pinHash.isNotBlank() && !pinVerifiedForBlocker) {
-                                        showPinPrompt = true
-                                    } else {
-                                        currentTab = 1
-                                    }
-                                },
-                                icon = { Icon(Icons.Default.Shield, contentDescription = "Blocker") },
-                                label = { Text("Blocker") }
-                            )
-                            NavigationBarItem(
-                                selected = currentTab == 2,
-                                onClick = { currentTab = 2 },
-                                icon = { Icon(Icons.Default.CheckCircle, contentDescription = "Habits") },
-                                label = { Text("Habits") }
-                            )
-                            NavigationBarItem(
-                                selected = currentTab == 3,
-                                onClick = { currentTab = 3 },
-                                icon = { Icon(Icons.Default.Insights, contentDescription = "Wellness") },
-                                label = { Text("Score") }
-                            )
-                            NavigationBarItem(
-                                selected = currentTab == 4,
-                                onClick = { currentTab = 4 },
-                                icon = { Icon(Icons.Default.Settings, contentDescription = "Settings") },
-                                label = { Text("Setup") }
-                            )
-                        }
+                if (trialStatus.isPaywallRequired) {
+                    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                        PaywallScreen(vm = vm, isDismissible = false)
                     }
-                ) { innerPadding ->
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(innerPadding)
-                    ) {
-                        when (currentTab) {
-                            0 -> LauncherHomeScreen(vm)
-                            1 -> BlockerRulesScreen(vm)
-                            2 -> HabitsScreen(vm)
-                            3 -> WellnessAndDigestScreen(vm)
-                            4 -> SettingsAndPermissionsScreen(vm)
+                } else if (showUpgradeSheet) {
+                    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                        PaywallScreen(vm = vm, isDismissible = true, onDismiss = { showUpgradeSheet = false })
+                    }
+                } else {
+                    Scaffold(
+                        bottomBar = {
+                            NavigationBar {
+                                NavigationBarItem(
+                                    selected = currentTab == 0,
+                                    onClick = { currentTab = 0 },
+                                    icon = { Icon(Icons.Default.Home, contentDescription = "Home") },
+                                    label = { Text("Home") }
+                                )
+                                NavigationBarItem(
+                                    selected = currentTab == 1,
+                                    onClick = {
+                                        if (settings.pinHash.isNotBlank() && !pinVerifiedForBlocker) {
+                                            showPinPrompt = true
+                                        } else {
+                                            currentTab = 1
+                                        }
+                                    },
+                                    icon = { Icon(Icons.Default.Shield, contentDescription = "Blocker") },
+                                    label = { Text("Blocker") }
+                                )
+                                NavigationBarItem(
+                                    selected = currentTab == 2,
+                                    onClick = { currentTab = 2 },
+                                    icon = { Icon(Icons.Default.CheckCircle, contentDescription = "Habits") },
+                                    label = { Text("Habits") }
+                                )
+                                NavigationBarItem(
+                                    selected = currentTab == 3,
+                                    onClick = { currentTab = 3 },
+                                    icon = { Icon(Icons.Default.Insights, contentDescription = "Wellness") },
+                                    label = { Text("Score") }
+                                )
+                                NavigationBarItem(
+                                    selected = currentTab == 4,
+                                    onClick = { currentTab = 4 },
+                                    icon = { Icon(Icons.Default.Settings, contentDescription = "Settings") },
+                                    label = { Text("Setup") }
+                                )
+                            }
+                        }
+                    ) { innerPadding ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(innerPadding)
+                        ) {
+                            if (!trialStatus.isProUnlocked) {
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                                        .clickable { showUpgradeSheet = true },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            trialStatus.remainingLabel,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Text(
+                                            "Yearly \$1 / Lifetime \$3 →",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                            }
+                            Box(modifier = Modifier.weight(1f)) {
+                                when (currentTab) {
+                                    0 -> LauncherHomeScreen(vm)
+                                    1 -> BlockerRulesScreen(vm)
+                                    2 -> HabitsScreen(vm)
+                                    3 -> WellnessAndDigestScreen(vm)
+                                    4 -> SettingsAndPermissionsScreen(vm)
+                                }
+                            }
                         }
                     }
                 }

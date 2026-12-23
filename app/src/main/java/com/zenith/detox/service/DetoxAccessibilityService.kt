@@ -86,6 +86,10 @@ class DetoxAccessibilityService : AccessibilityService() {
 
         scope.launch {
             val settings = prefs.settingsFlow.first()
+            val installMs = com.zenith.detox.domain.TrialManager.getAppInstallTimeMs(applicationContext)
+            if (com.zenith.detox.domain.TrialManager.evaluate(settings, installMs).isPaywallRequired) {
+                return@launch
+            }
 
             // 1. Anti-Bypass & Uninstall Guard (#41, #15)
             if (isUninstallOrBypassAttempt(pkg, rootNode, settings)) {

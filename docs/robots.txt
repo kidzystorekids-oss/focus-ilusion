@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://kidzystorekids-oss.github.io/focus-ilusion/sitemap.xml

@@ -81,6 +81,9 @@ dependencies {
     implementation("androidx.datastore:datastore-preferences:1.1.1")
     implementation("androidx.work:work-runtime-ktx:2.10.0")
 
+    // Google Play Billing ($1/yr subscription & $3 lifetime in-app purchase)
+    implementation("com.android.billingclient:billing-ktx:7.1.1")
+
     // Testing
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")

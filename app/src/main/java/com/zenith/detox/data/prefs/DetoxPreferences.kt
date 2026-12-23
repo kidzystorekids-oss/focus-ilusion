@@ -24,6 +24,8 @@ enum class AppLanguage(val code: String, val label: String) {
     HINDI("hi", "हिन्दी")
 }
 
+enum class ProPlanType { NONE, YEARLY, LIFETIME }
+
 data class DetoxSettings(
     val themeMode: LauncherThemeMode = LauncherThemeMode.MONOCHROME_DETOX,
     val accentColorHex: Long = 0xFF6EE7B7,
@@ -46,7 +48,10 @@ data class DetoxSettings(
     val notificationDigestEnabled: Boolean = true,
     val vpnBlockerEnabled: Boolean = false,
     val doubleTapToSleepEnabled: Boolean = true,
-    val totalFocusGems: Int = 0
+    val totalFocusGems: Int = 0,
+    val firstLaunchEpochMs: Long = 0L,
+    val isProUnlocked: Boolean = false,
+    val proPlanType: ProPlanType = ProPlanType.NONE
 ) {
     val isHardModeCurrentlyLocked: Boolean
         get() = hardModeActiveUntilMs > System.currentTimeMillis()
@@ -77,6 +82,9 @@ class DetoxPreferences(private val context: Context) {
         val VPN_BLOCKER = booleanPreferencesKey("vpn_blocker")
         val DOUBLE_TAP_SLEEP = booleanPreferencesKey("double_tap_sleep")
         val FOCUS_GEMS = intPreferencesKey("focus_gems")
+        val FIRST_LAUNCH_MS = longPreferencesKey("first_launch_ms")
+        val IS_PRO_UNLOCKED = booleanPreferencesKey("is_pro_unlocked")
+        val PRO_PLAN_TYPE = stringPreferencesKey("pro_plan_type")
     }
 
     val settingsFlow: Flow<DetoxSettings> = context.dataStore.data.map { p ->
@@ -108,8 +116,24 @@ class DetoxPreferences(private val context: Context) {
             notificationDigestEnabled = p[Keys.NOTIF_DIGEST] ?: true,
             vpnBlockerEnabled = p[Keys.VPN_BLOCKER] ?: false,
             doubleTapToSleepEnabled = p[Keys.DOUBLE_TAP_SLEEP] ?: true,
-            totalFocusGems = p[Keys.FOCUS_GEMS] ?: 0
+            totalFocusGems = p[Keys.FOCUS_GEMS] ?: 0,
+            firstLaunchEpochMs = p[Keys.FIRST_LAUNCH_MS] ?: 0L,
+            isProUnlocked = p[Keys.IS_PRO_UNLOCKED] ?: false,
+            proPlanType = p[Keys.PRO_PLAN_TYPE]?.let { runCatching { ProPlanType.valueOf(it) }.getOrNull() }
+                ?: ProPlanType.NONE
         )
+    }
+
+    suspend fun ensureFirstLaunchRecorded(installTimeMs: Long) = context.dataStore.edit {
+        val current = it[Keys.FIRST_LAUNCH_MS] ?: 0L
+        if (current == 0L) {
+            it[Keys.FIRST_LAUNCH_MS] = minOf(installTimeMs, System.currentTimeMillis())
+        }
+    }
+
+    suspend fun setProStatus(unlocked: Boolean, planType: ProPlanType) = context.dataStore.edit {
+        it[Keys.IS_PRO_UNLOCKED] = unlocked
+        it[Keys.PRO_PLAN_TYPE] = planType.name
     }
 
     suspend fun updateThemeMode(mode: LauncherThemeMode) = context.dataStore.edit { it[Keys.THEME_MODE] = mode.name }
