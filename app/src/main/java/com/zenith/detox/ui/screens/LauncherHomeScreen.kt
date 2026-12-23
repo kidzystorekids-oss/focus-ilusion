@@ -2,11 +2,14 @@ package com.zenith.detox.ui.screens
 
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.Uri
 import android.os.BatteryManager
 import android.provider.MediaStore
+import android.provider.Settings
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -61,7 +65,8 @@ import com.zenith.detox.data.db.ManagedAppEntity
 import com.zenith.detox.data.db.ProfileTag
 import com.zenith.detox.data.prefs.AppSortOrder
 import com.zenith.detox.data.prefs.ClockStyle
-import com.zenith.detox.data.prefs.LauncherThemeMode
+import com.zenith.detox.data.prefs.HomeAlignment
+import com.zenith.detox.data.prefs.HomeAppDisplayMode
 import com.zenith.detox.domain.UsageStatsHelper
 import com.zenith.detox.ui.ZenithViewModel
 import com.zenith.detox.ui.components.WaveAlphabetBar
@@ -72,8 +77,9 @@ import java.time.format.DateTimeFormatter
 
 /**
  * Pure Zen Detox Phone Main Home Screen (Center Page).
- * Text-first distraction-free UI: Clock, Work/Personal switch, one-handed Pinned Apps,
- * minimal Phone/Camera bottom shortcuts, and flip hints for Left Flip (Tools) & Right Flip (All Apps).
+ * Mirrors Zen Detox Face & Behavior: transparent over Zen Wallpaper, customizable Clock/Alignment,
+ * Text-Only or Minimal-Dots favorite apps, Work/Personal switch, Swipe-Up or Swipe-Left for All Apps,
+ * Swipe-Right for Left Flip Tools, and Double-Tap to Sleep.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -91,6 +97,7 @@ fun ZenDetoxHomeScreen(
 
     var selectedAppForManage by remember { mutableStateOf<ManagedAppEntity?>(null) }
     var now by remember { mutableStateOf(LocalDateTime.now()) }
+    var verticalDragSum by remember { mutableFloatStateOf(0f) }
 
     val batteryPct = remember(now) {
         val bm = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
@@ -115,7 +122,13 @@ fun ZenDetoxHomeScreen(
             }
         }
         val favs = profileFiltered.filter { it.isFavorite }
-        if (favs.isNotEmpty()) favs.take(8) else profileFiltered.take(7)
+        if (favs.isNotEmpty()) favs.take(9) else profileFiltered.take(7)
+    }
+
+    val horizontalAlign = if (settings.homeAlignment == HomeAlignment.CENTER) {
+        Alignment.CenterHorizontally
+    } else {
+        Alignment.Start
     }
 
     Box(
@@ -124,138 +137,173 @@ fun ZenDetoxHomeScreen(
             .pointerInput(settings.doubleTapToSleepEnabled) {
                 detectTapGestures(onDoubleTap = { vm.triggerDoubleTapSleep() })
             }
-            .padding(horizontal = 26.dp, vertical = 20.dp)
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            // Top: Zen Detox Minimal Clock + Date + Battery + Status Badges
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
-            ) {
-                Column {
-                    ClockHeader(now = now, style = settings.clockStyle)
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "Battery $batteryPct% • ${settings.activeProfile.name.lowercase().replaceFirstChar { it.uppercase() }}",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                Column(horizontalAlignment = Alignment.End) {
-                    if (settings.isHardModeCurrentlyLocked) {
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.error.copy(alpha = 0.16f)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    Icons.Default.Lock,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.size(12.dp)
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Text(
-                                    "STRICT",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.error
-                                )
-                            }
-                        }
-                    } else if (!trialStatus.isProUnlocked) {
-                        TextButton(onClick = onOpenPaywall) {
-                            Text(trialStatus.remainingLabel, fontSize = 11.sp)
+            .pointerInput(settings.rightFlipEnabled) {
+                detectVerticalDragGestures(
+                    onDragStart = { verticalDragSum = 0f },
+                    onVerticalDrag = { _, dragAmount ->
+                        verticalDragSum += dragAmount
+                        if (verticalDragSum < -110f && settings.rightFlipEnabled) {
+                            verticalDragSum = 0f
+                            onFlipToRight()
                         }
                     }
-                }
+                )
             }
-
-            Spacer(Modifier.height(14.dp))
-
-            // Work-Life Balance Minimal Switcher (#66)
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                ProfileTag.entries.forEach { tag ->
-                    val selected = settings.activeProfile == tag
-                    TextButton(onClick = { vm.setActiveProfile(tag) }) {
+            .padding(horizontal = 28.dp, vertical = 22.dp)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = horizontalAlign
+        ) {
+            // Top Status Row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = if (settings.homeAlignment == HomeAlignment.CENTER) {
+                    Arrangement.Center
+                } else {
+                    Arrangement.SpaceBetween
+                },
+                verticalAlignment = Alignment.Top
+            ) {
+                Column(horizontalAlignment = horizontalAlign) {
+                    if (settings.showClockOnHome) {
+                        ClockHeader(
+                            now = now,
+                            style = settings.clockStyle,
+                            use24h = settings.use24HourClock
+                        )
+                    }
+                    if (settings.showDateAndBatteryOnHome) {
+                        Spacer(Modifier.height(4.dp))
+                        val dateTxt = now.format(DateTimeFormatter.ofPattern("EEE, d MMM"))
                         Text(
-                            text = when (tag) {
-                                ProfileTag.ALL -> "All"
-                                ProfileTag.WORK -> "Work"
-                                ProfileTag.PERSONAL -> "Personal"
-                            },
-                            fontSize = 13.sp,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            text = "$dateTxt • $batteryPct% • ${settings.activeProfile.name.lowercase().replaceFirstChar { it.uppercase() }}",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
+
+                if (settings.homeAlignment != HomeAlignment.CENTER) {
+                    Column(horizontalAlignment = Alignment.End) {
+                        if (settings.isHardModeCurrentlyLocked) {
+                            StrictBadge()
+                        } else if (!trialStatus.isProUnlocked) {
+                            TextButton(onClick = onOpenPaywall) {
+                                Text(trialStatus.remainingLabel, fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
             }
 
-            // Push Pinned Apps to lower-half for Zen Detox one-hand reachability
+            if (settings.homeAlignment == HomeAlignment.CENTER && settings.isHardModeCurrentlyLocked) {
+                Spacer(Modifier.height(6.dp))
+                StrictBadge()
+            }
+
+            if (settings.showProfileToggleOnHome) {
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ProfileTag.entries.forEach { tag ->
+                        val selected = settings.activeProfile == tag
+                        TextButton(onClick = { vm.setActiveProfile(tag) }) {
+                            Text(
+                                text = when (tag) {
+                                    ProfileTag.ALL -> "All"
+                                    ProfileTag.WORK -> "Work"
+                                    ProfileTag.PERSONAL -> "Personal"
+                                },
+                                fontSize = 13.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+
+            // One-handed lower placement just like Zen Detox Phone
             Spacer(Modifier.weight(1f))
 
             LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalAlignment = horizontalAlign,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 items(homeApps, key = { it.packageName }) { app ->
                     val todayMin = usageMap[app.packageName]?.todayMinutes ?: 0
-                    Column(
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .combinedClickable(
                                 onClick = { vm.launchApp(app.packageName) },
                                 onLongClick = { selectedAppForManage = app }
                             )
-                            .padding(vertical = 8.dp)
+                            .padding(vertical = 8.dp),
+                        horizontalArrangement = if (settings.homeAlignment == HomeAlignment.CENTER) {
+                            Arrangement.Center
+                        } else {
+                            Arrangement.Start
+                        },
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = app.displayName,
-                            fontSize = 23.sp,
-                            fontWeight = FontWeight.Normal,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                        if (settings.showUsageBadgesOnHome && (todayMin > 0 || app.dailyLimitMinutes > 0)) {
-                            val info = buildList {
-                                if (todayMin > 0) add("${todayMin}m")
-                                if (app.dailyLimitMinutes > 0) add("cap ${app.dailyLimitMinutes}m")
-                            }.joinToString(" / ")
+                        if (settings.homeAppDisplayMode == HomeAppDisplayMode.MINIMAL_DOTS) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
+                                modifier = Modifier.size(7.dp)
+                            ) {}
+                            Spacer(Modifier.width(12.dp))
+                        }
+
+                        Column(horizontalAlignment = horizontalAlign) {
                             Text(
-                                text = info,
-                                fontSize = 11.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                text = app.displayName,
+                                fontSize = settings.homeAppFontSizeSp.sp,
+                                fontWeight = FontWeight.Normal,
+                                color = MaterialTheme.colorScheme.onBackground
                             )
+                            if (settings.showUsageBadgesOnHome && (todayMin > 0 || app.dailyLimitMinutes > 0)) {
+                                val info = buildList {
+                                    if (todayMin > 0) add("${todayMin}m")
+                                    if (app.dailyLimitMinutes > 0) add("cap ${app.dailyLimitMinutes}m")
+                                }.joinToString(" / ")
+                                Text(
+                                    text = info,
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 }
             }
 
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(18.dp))
 
-            // Zen Detox Minimal Bottom Bar: Dialer + Flip Hints + Camera
+            // Minimal Zen Detox Bottom Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = {
-                    runCatching { context.startActivity(Intent(Intent.ACTION_DIAL).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                }) {
-                    Icon(
-                        Icons.Default.Call,
-                        contentDescription = "Phone",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                if (settings.showBottomShortcutsOnHome) {
+                    IconButton(onClick = {
+                        runCatching { context.startActivity(Intent(Intent.ACTION_DIAL).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    }) {
+                        Icon(
+                            Icons.Default.Call,
+                            contentDescription = "Phone",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                } else {
+                    Spacer(Modifier.width(40.dp))
                 }
 
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (settings.leftFlipEnabled) {
@@ -270,18 +318,22 @@ fun ZenDetoxHomeScreen(
                     }
                 }
 
-                IconButton(onClick = {
-                    runCatching {
-                        context.startActivity(
-                            Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (settings.showBottomShortcutsOnHome) {
+                    IconButton(onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                    }) {
+                        Icon(
+                            Icons.Default.CameraAlt,
+                            contentDescription = "Camera",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                }) {
-                    Icon(
-                        Icons.Default.CameraAlt,
-                        contentDescription = "Camera",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                } else {
+                    Spacer(Modifier.width(40.dp))
                 }
             }
         }
@@ -300,9 +352,36 @@ fun ZenDetoxHomeScreen(
     }
 }
 
+@Composable
+private fun StrictBadge() {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.error.copy(alpha = 0.16f)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                Icons.Default.Lock,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.error,
+                modifier = Modifier.size(12.dp)
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+                "STRICT",
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.error
+            )
+        }
+    }
+}
+
 /**
- * Right Flip Page (Swipe Left from Home): Full App Drawer with Search,
- * Work/Personal filter, App Hide/Rename/Limit, and optional Wave Alphabet Scroller.
+ * Right Flip Page (Swipe Left or Swipe Up from Home): Zen Detox App Drawer
+ * with Alphabet Section Headers, Work/Personal tabs, Search, Hide/Rename/Limit, and Wave Bar.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -356,14 +435,12 @@ fun AllAppsFlipScreen(
         map
     }
 
-    val isMono = settings.themeMode == LauncherThemeMode.MONOCHROME_DETOX
-
     Row(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
-                .padding(start = 20.dp, end = 6.dp, top = 16.dp)
+                .padding(start = 22.dp, end = 6.dp, top = 16.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -379,6 +456,17 @@ fun AllAppsFlipScreen(
                     onClick = { showHiddenApps = !showHiddenApps },
                     label = { Icon(Icons.Default.VisibilityOff, contentDescription = "Hidden", modifier = Modifier.size(16.dp)) }
                 )
+            }
+
+            // Work / Personal Tabs inside Drawer (Zen Detox style)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ProfileTag.entries.forEach { tag ->
+                    FilterChip(
+                        selected = settings.activeProfile == tag,
+                        onClick = { vm.setActiveProfile(tag) },
+                        label = { Text(tag.name.lowercase().replaceFirstChar { it.uppercase() }, fontSize = 11.sp) }
+                    )
+                }
             }
 
             OutlinedTextField(
@@ -398,12 +486,32 @@ fun AllAppsFlipScreen(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                items(filteredApps, key = { it.packageName }) { app ->
+                items(filteredApps.size, key = { filteredApps[it].packageName }) { index ->
+                    val app = filteredApps[index]
+                    val currentLetter = app.displayName.firstOrNull()?.uppercaseChar()?.let {
+                        if (it in 'A'..'Z') it else '#'
+                    } ?: '#'
+                    val prevLetter = if (index > 0) {
+                        filteredApps[index - 1].displayName.firstOrNull()?.uppercaseChar()?.let {
+                            if (it in 'A'..'Z') it else '#'
+                        } ?: '#'
+                    } else null
+
+                    if (settings.appSortOrder == AppSortOrder.ALPHABETICAL && currentLetter != prevLetter) {
+                        Text(
+                            text = currentLetter.toString(),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(top = 10.dp, bottom = 2.dp, start = 4.dp)
+                        )
+                    }
+
                     val todayMin = usageMap[app.packageName]?.todayMinutes ?: 0
                     LauncherAppRow(
                         app = app,
                         todayMinutes = todayMin,
-                        isMonochrome = isMono,
+                        showDots = settings.homeAppDisplayMode == HomeAppDisplayMode.MINIMAL_DOTS,
                         onClick = { vm.launchApp(app.packageName) },
                         onLongClick = { selectedAppForManage = app }
                     )
@@ -437,27 +545,23 @@ fun AllAppsFlipScreen(
 }
 
 @Composable
-private fun ClockHeader(now: LocalDateTime, style: ClockStyle) {
-    val timeText = now.format(DateTimeFormatter.ofPattern("HH:mm"))
+private fun ClockHeader(now: LocalDateTime, style: ClockStyle, use24h: Boolean) {
+    val pattern = if (use24h) "HH:mm" else "hh:mm a"
+    val timeText = now.format(DateTimeFormatter.ofPattern(pattern))
     val dateText = now.format(DateTimeFormatter.ofPattern("EEE, d MMM"))
     when (style) {
-        ClockStyle.MINIMAL -> Column {
-            Text(timeText, fontSize = 52.sp, fontWeight = FontWeight.Light, color = MaterialTheme.colorScheme.onBackground)
-            Text(dateText, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        ClockStyle.MINIMAL -> Text(timeText, fontSize = 48.sp, fontWeight = FontWeight.Light, color = MaterialTheme.colorScheme.onBackground)
         ClockStyle.EDITORIAL -> Column {
-            Text(dateText.uppercase(), fontSize = 12.sp, letterSpacing = 2.sp, color = MaterialTheme.colorScheme.primary)
-            Text(timeText, fontSize = 54.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+            Text(dateText.uppercase(), fontSize = 11.sp, letterSpacing = 2.sp, color = MaterialTheme.colorScheme.primary)
+            Text(timeText, fontSize = 50.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
         }
         ClockStyle.STACKED -> Row(verticalAlignment = Alignment.Bottom) {
-            Text(now.format(DateTimeFormatter.ofPattern("HH")), fontSize = 48.sp, fontWeight = FontWeight.Bold)
-            Text(":${now.format(DateTimeFormatter.ofPattern("mm"))}", fontSize = 48.sp, fontWeight = FontWeight.Light, color = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.width(10.dp))
-            Text(dateText, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 10.dp))
+            Text(now.format(DateTimeFormatter.ofPattern(if (use24h) "HH" else "hh")), fontSize = 46.sp, fontWeight = FontWeight.Bold)
+            Text(":${now.format(DateTimeFormatter.ofPattern("mm"))}", fontSize = 46.sp, fontWeight = FontWeight.Light, color = MaterialTheme.colorScheme.primary)
         }
         ClockStyle.COMPACT -> Text(
-            "$timeText • $dateText",
-            fontSize = 22.sp,
+            timeText,
+            fontSize = 24.sp,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onBackground
         )
@@ -469,7 +573,7 @@ private fun ClockHeader(now: LocalDateTime, style: ClockStyle) {
 private fun LauncherAppRow(
     app: ManagedAppEntity,
     todayMinutes: Int,
-    isMonochrome: Boolean,
+    showDots: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
@@ -477,16 +581,16 @@ private fun LauncherAppRow(
         modifier = Modifier
             .fillMaxWidth()
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(vertical = 11.dp, horizontal = 4.dp),
+            .padding(vertical = 10.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (!isMonochrome) {
+        if (showDots) {
             Surface(
                 shape = CircleShape,
-                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
-                modifier = Modifier.size(10.dp)
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
+                modifier = Modifier.size(8.dp)
             ) {}
-            Spacer(Modifier.width(14.dp))
+            Spacer(Modifier.width(12.dp))
         }
 
         Column(modifier = Modifier.weight(1f)) {
@@ -539,6 +643,7 @@ fun AppManageDialog(
     onDismiss: () -> Unit,
     onSave: (ManagedAppEntity) -> Unit
 ) {
+    val context = LocalContext.current
     var customName by remember { mutableStateOf(app.customName) }
     var isFavorite by remember { mutableStateOf(app.isFavorite) }
     var isHidden by remember { mutableStateOf(app.isHidden) }
@@ -554,7 +659,7 @@ fun AppManageDialog(
         onDismissRequest = onDismiss,
         title = { Text("Manage ${app.originalName}") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedTextField(
                     value = customName,
                     onValueChange = { customName = it },
@@ -590,11 +695,28 @@ fun AppManageDialog(
                 }
                 HorizontalDivider()
                 ToggleRow("Pin to Zen Home", isFavorite) { isFavorite = it }
-                ToggleRow("Hide from Home & List (#61)", isHidden) { isHidden = it }
+                ToggleRow("Hide from Home & Drawer (#61)", isHidden) { isHidden = it }
                 ToggleRow("Allow in Allow-Only (#39)", allowOnlyWhitelist) { allowOnlyWhitelist = it }
                 ToggleRow("Breathe Delay (#63)", breatheDelay) { if (!isHardModeLocked) breatheDelay = it }
                 ToggleRow("7s Reel-End Gate", reelEndGate) { reelEndGate = it }
                 ToggleRow("Strict Block Reels (#4+15)", strictReelsBlock) { strictReelsBlock = it }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    TextButton(onClick = {
+                        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                            data = Uri.parse("package:${app.packageName}")
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        runCatching { context.startActivity(intent) }
+                    }) { Text("App Info", fontSize = 12.sp) }
+
+                    TextButton(onClick = {
+                        val intent = Intent(Intent.ACTION_DELETE).apply {
+                            data = Uri.parse("package:${app.packageName}")
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        runCatching { context.startActivity(intent) }
+                    }) { Text("Uninstall", fontSize = 12.sp, color = MaterialTheme.colorScheme.error) }
+                }
             }
         },
         confirmButton = {

@@ -374,4 +374,26 @@ class ZenithViewModel(application: Application) : AndroidViewModel(application) 
         list.add(target, item)
         prefs.setLeftFlipPanelOrder(list)
     }
+
+    fun updateWallpaperConfig(
+        style: com.zenith.detox.data.prefs.ZenWallpaperStyle = settings.value.wallpaperStyle,
+        intensity: Float = settings.value.wallpaperIntensity
+    ) = viewModelScope.launch {
+        prefs.setWallpaperConfig(style, intensity)
+    }
+
+    fun updateHomeScreenConfig(
+        use24h: Boolean = settings.value.use24HourClock,
+        showClock: Boolean = settings.value.showClockOnHome,
+        showDateBattery: Boolean = settings.value.showDateAndBatteryOnHome,
+        showProfileToggle: Boolean = settings.value.showProfileToggleOnHome,
+        showBottomShortcuts: Boolean = settings.value.showBottomShortcutsOnHome,
+        alignment: com.zenith.detox.data.prefs.HomeAlignment = settings.value.homeAlignment,
+        displayMode: com.zenith.detox.data.prefs.HomeAppDisplayMode = settings.value.homeAppDisplayMode,
+        appFontSp: Int = settings.value.homeAppFontSizeSp
+    ) = viewModelScope.launch {
+        prefs.setHomeScreenConfig(
+            use24h, showClock, showDateBattery, showProfileToggle, showBottomShortcuts, alignment, displayMode, appFontSp
+        )
+    }
 }

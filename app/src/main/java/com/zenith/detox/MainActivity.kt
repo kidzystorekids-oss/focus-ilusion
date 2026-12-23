@@ -27,6 +27,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.zenith.detox.data.prefs.FlipTransitionStyle
 import com.zenith.detox.ui.ZenithViewModel
+import com.zenith.detox.ui.components.ZenWallpaperBackground
 import com.zenith.detox.ui.screens.AllAppsFlipScreen
 import com.zenith.detox.ui.screens.LeftFlipScreen
 import com.zenith.detox.ui.screens.PaywallScreen
@@ -82,69 +83,76 @@ class MainActivity : ComponentActivity() {
 
             ZenithTheme(settings = settings) {
                 Surface(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .systemBarsPadding(),
+                    modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    if (trialStatus.isPaywallRequired) {
-                        PaywallScreen(vm = vm, isDismissible = false)
-                    } else if (showUpgradeSheet) {
-                        PaywallScreen(
-                            vm = vm,
-                            isDismissible = true,
-                            onDismiss = { showUpgradeSheet = false }
-                        )
-                    } else {
-                        HorizontalPager(
-                            state = pagerState,
-                            modifier = Modifier.fillMaxSize()
-                        ) { pageIdx ->
-                            val pageType = activePages[pageIdx]
-                            val pageOffset = ((pagerState.currentPage - pageIdx) + pagerState.currentPageOffsetFraction)
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        ZenWallpaperBackground(settings = settings)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .systemBarsPadding()
+                        ) {
+                            if (trialStatus.isPaywallRequired) {
+                                PaywallScreen(vm = vm, isDismissible = false)
+                            } else if (showUpgradeSheet) {
+                                PaywallScreen(
+                                    vm = vm,
+                                    isDismissible = true,
+                                    onDismiss = { showUpgradeSheet = false }
+                                )
+                            } else {
+                                HorizontalPager(
+                                    state = pagerState,
+                                    modifier = Modifier.fillMaxSize()
+                                ) { pageIdx ->
+                                    val pageType = activePages[pageIdx]
+                                    val pageOffset = ((pagerState.currentPage - pageIdx) + pagerState.currentPageOffsetFraction)
 
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .graphicsLayer {
-                                        when (settings.flipTransitionStyle) {
-                                            FlipTransitionStyle.BOOK_3D_FLIP -> {
-                                                cameraDistance = 16f * density
-                                                rotationY = (pageOffset * -28f).coerceIn(-35f, 35f)
-                                                alpha = (1f - pageOffset.absoluteValue * 0.25f).coerceIn(0.4f, 1f)
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .graphicsLayer {
+                                                when (settings.flipTransitionStyle) {
+                                                    FlipTransitionStyle.BOOK_3D_FLIP -> {
+                                                        cameraDistance = 16f * density
+                                                        rotationY = (pageOffset * -28f).coerceIn(-35f, 35f)
+                                                        alpha = (1f - pageOffset.absoluteValue * 0.25f).coerceIn(0.4f, 1f)
+                                                    }
+                                                    FlipTransitionStyle.DEPTH_FADE -> {
+                                                        val scale = (1f - pageOffset.absoluteValue * 0.08f).coerceIn(0.88f, 1f)
+                                                        scaleX = scale
+                                                        scaleY = scale
+                                                        alpha = (1f - pageOffset.absoluteValue * 0.45f).coerceIn(0.25f, 1f)
+                                                    }
+                                                    FlipTransitionStyle.SMOOTH_SLIDE -> Unit
+                                                }
                                             }
-                                            FlipTransitionStyle.DEPTH_FADE -> {
-                                                val scale = (1f - pageOffset.absoluteValue * 0.08f).coerceIn(0.88f, 1f)
-                                                scaleX = scale
-                                                scaleY = scale
-                                                alpha = (1f - pageOffset.absoluteValue * 0.45f).coerceIn(0.25f, 1f)
-                                            }
-                                            FlipTransitionStyle.SMOOTH_SLIDE -> Unit
+                                    ) {
+                                        when (pageType) {
+                                            FlipPageType.LEFT_TOOLS -> LeftFlipScreen(
+                                                vm = vm,
+                                                onFlipHome = { scope.launch { pagerState.animateScrollToPage(homePageIndex) } },
+                                                onOpenPaywall = { showUpgradeSheet = true }
+                                            )
+                                            FlipPageType.ZEN_HOME -> ZenDetoxHomeScreen(
+                                                vm = vm,
+                                                onFlipToLeft = {
+                                                    val leftIdx = activePages.indexOf(FlipPageType.LEFT_TOOLS)
+                                                    if (leftIdx >= 0) scope.launch { pagerState.animateScrollToPage(leftIdx) }
+                                                },
+                                                onFlipToRight = {
+                                                    val rightIdx = activePages.indexOf(FlipPageType.RIGHT_ALL_APPS)
+                                                    if (rightIdx >= 0) scope.launch { pagerState.animateScrollToPage(rightIdx) }
+                                                },
+                                                onOpenPaywall = { showUpgradeSheet = true }
+                                            )
+                                            FlipPageType.RIGHT_ALL_APPS -> AllAppsFlipScreen(
+                                                vm = vm,
+                                                onFlipHome = { scope.launch { pagerState.animateScrollToPage(homePageIndex) } }
+                                            )
                                         }
                                     }
-                            ) {
-                                when (pageType) {
-                                    FlipPageType.LEFT_TOOLS -> LeftFlipScreen(
-                                        vm = vm,
-                                        onFlipHome = { scope.launch { pagerState.animateScrollToPage(homePageIndex) } },
-                                        onOpenPaywall = { showUpgradeSheet = true }
-                                    )
-                                    FlipPageType.ZEN_HOME -> ZenDetoxHomeScreen(
-                                        vm = vm,
-                                        onFlipToLeft = {
-                                            val leftIdx = activePages.indexOf(FlipPageType.LEFT_TOOLS)
-                                            if (leftIdx >= 0) scope.launch { pagerState.animateScrollToPage(leftIdx) }
-                                        },
-                                        onFlipToRight = {
-                                            val rightIdx = activePages.indexOf(FlipPageType.RIGHT_ALL_APPS)
-                                            if (rightIdx >= 0) scope.launch { pagerState.animateScrollToPage(rightIdx) }
-                                        },
-                                        onOpenPaywall = { showUpgradeSheet = true }
-                                    )
-                                    FlipPageType.RIGHT_ALL_APPS -> AllAppsFlipScreen(
-                                        vm = vm,
-                                        onFlipHome = { scope.launch { pagerState.animateScrollToPage(homePageIndex) } }
-                                    )
                                 }
                             }
                         }

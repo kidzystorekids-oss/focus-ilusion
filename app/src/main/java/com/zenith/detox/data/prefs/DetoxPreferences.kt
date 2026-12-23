@@ -14,7 +14,30 @@ import java.security.MessageDigest
 
 private val Context.dataStore by preferencesDataStore(name = "zenith_prefs")
 
-enum class LauncherThemeMode { MONOCHROME_DETOX, MATERIAL_DARK, MATERIAL_LIGHT }
+enum class LauncherThemeMode(val label: String) {
+    ZEN_PITCH_AMOLED("AMOLED Zen"),
+    E_INK_PAPER("E-Ink Paper"),
+    FOREST_SAGE("Forest Sage"),
+    MIDNIGHT_SLATE("Midnight Slate"),
+    SEPIA_ZEN("Sepia Sand"),
+    MONOCHROME_DETOX("Pure Monochrome"),
+    MATERIAL_DARK("Material Dark"),
+    MATERIAL_LIGHT("Material Light")
+}
+
+enum class ZenWallpaperStyle(val label: String) {
+    SOLID("Solid"),
+    ZEN_RINGS("Zen Rings"),
+    DOT_MATRIX("Dot Matrix"),
+    CALM_HORIZON("Calm Horizon")
+}
+
+enum class HomeAppDisplayMode(val label: String) {
+    TEXT_ONLY("Text Only"),
+    MINIMAL_DOTS("Minimal Dots")
+}
+
+enum class HomeAlignment(val label: String) { LEFT("Left"), CENTER("Center") }
 enum class ClockStyle { MINIMAL, EDITORIAL, STACKED, COMPACT }
 enum class FontChoice { SANS, SERIF, MONO, ROUNDED }
 enum class AppSortOrder { ALPHABETICAL, PRIORITY_PINNED, MOST_USED }
@@ -31,16 +54,26 @@ enum class FlipPanelId(val title: String, val subtitle: String) {
     HABITS("Habits & Goals", "Good/Bad habits, Heatmap, Confetti"),
     WELLNESS_SCORE("Wellness Score", "Focus + Sleep + Rest Score, Gems, 7-Day Report"),
     NOTIFICATION_DIGEST("Notification Digest", "Essential vs Summary vs Focus-Blocked"),
-    SETUP_AND_THEMES("Setup, Theme & Permissions", "Monochrome/Material, Clock, Fonts, Permissions")
+    SETUP_AND_THEMES("Theme, Home & Permissions", "Zen Wallpapers, Home Settings, Flip Manager, Setup")
 }
 
 data class DetoxSettings(
-    val themeMode: LauncherThemeMode = LauncherThemeMode.MONOCHROME_DETOX,
+    val themeMode: LauncherThemeMode = LauncherThemeMode.ZEN_PITCH_AMOLED,
+    val wallpaperStyle: ZenWallpaperStyle = ZenWallpaperStyle.ZEN_RINGS,
+    val wallpaperIntensity: Float = 0.35f,
     val accentColorHex: Long = 0xFF6EE7B7,
     val clockStyle: ClockStyle = ClockStyle.MINIMAL,
+    val use24HourClock: Boolean = false,
+    val showClockOnHome: Boolean = true,
+    val showDateAndBatteryOnHome: Boolean = true,
+    val showProfileToggleOnHome: Boolean = true,
+    val showBottomShortcutsOnHome: Boolean = true,
+    val homeAlignment: HomeAlignment = HomeAlignment.LEFT,
+    val homeAppDisplayMode: HomeAppDisplayMode = HomeAppDisplayMode.TEXT_ONLY,
+    val homeAppFontSizeSp: Int = 22,
     val fontChoice: FontChoice = FontChoice.SANS,
     val hideStatusBar: Boolean = false,
-    val appSortOrder: AppSortOrder = AppSortOrder.PRIORITY_PINNED,
+    val appSortOrder: AppSortOrder = AppSortOrder.ALPHABETICAL,
     val language: AppLanguage = AppLanguage.HINGLISH,
     val activeProfile: ProfileTag = ProfileTag.ALL,
     val hardModeActiveUntilMs: Long = 0L,
@@ -76,8 +109,18 @@ class DetoxPreferences(private val context: Context) {
 
     private object Keys {
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val WALLPAPER_STYLE = stringPreferencesKey("wallpaper_style")
+        val WALLPAPER_INTENSITY = androidx.datastore.preferences.core.floatPreferencesKey("wallpaper_intensity")
         val ACCENT_COLOR = longPreferencesKey("accent_color")
         val CLOCK_STYLE = stringPreferencesKey("clock_style")
+        val USE_24H = booleanPreferencesKey("use_24h")
+        val SHOW_CLOCK_HOME = booleanPreferencesKey("show_clock_home")
+        val SHOW_DATE_BATT_HOME = booleanPreferencesKey("show_date_batt_home")
+        val SHOW_PROFILE_HOME = booleanPreferencesKey("show_profile_home")
+        val SHOW_SHORTCUTS_HOME = booleanPreferencesKey("show_shortcuts_home")
+        val HOME_ALIGNMENT = stringPreferencesKey("home_alignment")
+        val HOME_APP_DISPLAY = stringPreferencesKey("home_app_display")
+        val HOME_APP_FONT_SP = intPreferencesKey("home_app_font_sp")
         val FONT_CHOICE = stringPreferencesKey("font_choice")
         val HIDE_STATUS_BAR = booleanPreferencesKey("hide_status_bar")
         val SORT_ORDER = stringPreferencesKey("sort_order")
@@ -124,15 +167,28 @@ class DetoxPreferences(private val context: Context) {
 
         DetoxSettings(
             themeMode = p[Keys.THEME_MODE]?.let { runCatching { LauncherThemeMode.valueOf(it) }.getOrNull() }
-                ?: LauncherThemeMode.MONOCHROME_DETOX,
+                ?: LauncherThemeMode.ZEN_PITCH_AMOLED,
+            wallpaperStyle = p[Keys.WALLPAPER_STYLE]?.let { runCatching { ZenWallpaperStyle.valueOf(it) }.getOrNull() }
+                ?: ZenWallpaperStyle.ZEN_RINGS,
+            wallpaperIntensity = p[Keys.WALLPAPER_INTENSITY] ?: 0.35f,
             accentColorHex = p[Keys.ACCENT_COLOR] ?: 0xFF6EE7B7,
             clockStyle = p[Keys.CLOCK_STYLE]?.let { runCatching { ClockStyle.valueOf(it) }.getOrNull() }
                 ?: ClockStyle.MINIMAL,
+            use24HourClock = p[Keys.USE_24H] ?: false,
+            showClockOnHome = p[Keys.SHOW_CLOCK_HOME] ?: true,
+            showDateAndBatteryOnHome = p[Keys.SHOW_DATE_BATT_HOME] ?: true,
+            showProfileToggleOnHome = p[Keys.SHOW_PROFILE_HOME] ?: true,
+            showBottomShortcutsOnHome = p[Keys.SHOW_SHORTCUTS_HOME] ?: true,
+            homeAlignment = p[Keys.HOME_ALIGNMENT]?.let { runCatching { HomeAlignment.valueOf(it) }.getOrNull() }
+                ?: HomeAlignment.LEFT,
+            homeAppDisplayMode = p[Keys.HOME_APP_DISPLAY]?.let { runCatching { HomeAppDisplayMode.valueOf(it) }.getOrNull() }
+                ?: HomeAppDisplayMode.TEXT_ONLY,
+            homeAppFontSizeSp = p[Keys.HOME_APP_FONT_SP] ?: 22,
             fontChoice = p[Keys.FONT_CHOICE]?.let { runCatching { FontChoice.valueOf(it) }.getOrNull() }
                 ?: FontChoice.SANS,
             hideStatusBar = p[Keys.HIDE_STATUS_BAR] ?: false,
             appSortOrder = p[Keys.SORT_ORDER]?.let { runCatching { AppSortOrder.valueOf(it) }.getOrNull() }
-                ?: AppSortOrder.PRIORITY_PINNED,
+                ?: AppSortOrder.ALPHABETICAL,
             language = p[Keys.LANGUAGE]?.let { code -> AppLanguage.entries.find { it.code == code } }
                 ?: AppLanguage.HINGLISH,
             activeProfile = p[Keys.ACTIVE_PROFILE]?.let { runCatching { ProfileTag.valueOf(it) }.getOrNull() }
@@ -164,6 +220,31 @@ class DetoxPreferences(private val context: Context) {
             showWaveBarInRightFlip = p[Keys.SHOW_WAVE_RIGHT] ?: true,
             showUsageBadgesOnHome = p[Keys.SHOW_USAGE_HOME] ?: true
         )
+    }
+
+    suspend fun setWallpaperConfig(style: ZenWallpaperStyle, intensity: Float) = context.dataStore.edit {
+        it[Keys.WALLPAPER_STYLE] = style.name
+        it[Keys.WALLPAPER_INTENSITY] = intensity
+    }
+
+    suspend fun setHomeScreenConfig(
+        use24h: Boolean,
+        showClock: Boolean,
+        showDateBattery: Boolean,
+        showProfileToggle: Boolean,
+        showBottomShortcuts: Boolean,
+        alignment: HomeAlignment,
+        displayMode: HomeAppDisplayMode,
+        appFontSp: Int
+    ) = context.dataStore.edit {
+        it[Keys.USE_24H] = use24h
+        it[Keys.SHOW_CLOCK_HOME] = showClock
+        it[Keys.SHOW_DATE_BATT_HOME] = showDateBattery
+        it[Keys.SHOW_PROFILE_HOME] = showProfileToggle
+        it[Keys.SHOW_SHORTCUTS_HOME] = showBottomShortcuts
+        it[Keys.HOME_ALIGNMENT] = alignment.name
+        it[Keys.HOME_APP_DISPLAY] = displayMode.name
+        it[Keys.HOME_APP_FONT_SP] = appFontSp
     }
 
     suspend fun setFlipConfig(
